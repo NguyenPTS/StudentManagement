@@ -5,6 +5,7 @@ import { seedUsers } from "./user.seed";
 import { seedTeachers } from './teacher.seed';
 import { seedStudents } from './student.seed';
 import { seedGrades } from './grade.seed';
+import { seedAttendance } from './attendance.seed';
 import { ITeacher } from '../models/teacher.model';
 import { IStudent } from '../models/student.model';
 import { IClass } from '../models/class.model';
@@ -27,7 +28,7 @@ async function seed() {
 
     // Clear existing collections
     console.log('Clearing existing collections...');
-    const collections = ['users', 'teachers', 'students', 'classes', 'grades'];
+    const collections = ['users', 'teachers', 'students', 'classes', 'grades', 'attendances'];
     for (const collection of collections) {
       try {
         await mongoose.connection.collection(collection).drop();
@@ -57,6 +58,9 @@ async function seed() {
 
     await seedGrades(students, classes);
     console.log('Grades seeded...');
+
+    await seedAttendance(classes);
+    console.log('Attendance seeded...');
 
     console.log("\n✅ Seeding completed");
     process.exit(0);

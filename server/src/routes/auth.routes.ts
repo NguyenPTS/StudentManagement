@@ -1,127 +1,39 @@
 import { Router } from "express";
-import { login, register, getCurrentUser } from "../controllers/auth.controller";
+import {
+  login,
+  register,
+  logout,
+  getCurrentUser,
+  updateCurrentUser,
+  changePassword,
+} from "../controllers/auth.controller";
 import { authenticateJWT } from "../middlewares/auth.middleware";
+import { validate } from "../middlewares/validate.middleware";
+import {
+  loginSchema,
+  registerSchema,
+  updateProfileSchema,
+  changePasswordSchema,
+} from "../validators/auth.validator";
 
 const router = Router();
 
-/**
- * @swagger
- * tags:
- *   name: Authentication
- *   description: API endpoints for user authentication
- */
+router.post("/login", validate(loginSchema), login);
+router.post("/register", validate(registerSchema), register);
+router.post("/logout", logout);
 
-/**
- * @swagger
- * /auth/login:
- *   post:
- *     summary: Đăng nhập
- *     tags: [Authentication]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - email
- *               - password
- *             properties:
- *               email:
- *                 type: string
- *                 format: email
- *                 description: Email của người dùng
- *               password:
- *                 type: string
- *                 format: password
- *                 description: Mật khẩu của người dùng
- *     responses:
- *       200:
- *         description: Đăng nhập thành công
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 token:
- *                   type: string
- *                   description: JWT token
- *                 user:
- *                   $ref: '#/components/schemas/User'
- *       400:
- *         description: Dữ liệu không hợp lệ
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
- *       401:
- *         description: Email hoặc mật khẩu không đúng
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
- */
-router.post("/login", login);
+router.get("/me", authenticateJWT, getCurrentUser);
+router.patch(
+  "/me",
+  authenticateJWT,
+  validate(updateProfileSchema),
+  updateCurrentUser
+);
+router.post(
+  "/change-password",
+  authenticateJWT,
+  validate(changePasswordSchema),
+  changePassword
+);
 
-/**
- * @swagger
- * /auth/register:
- *   post:
- *     summary: Đăng ký tài khoản mới
- *     tags: [Authentication]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - email
- *               - password
- *               - role
- *             properties:
- *               email:
- *                 type: string
- *                 format: email
- *                 description: Email của người dùng
- *               password:
- *                 type: string
- *                 format: password
- *                 description: Mật khẩu của người dùng
- *               role:
- *                 type: string
- *                 enum: [admin, teacher]
- *                 description: Vai trò của người dùng
- *     responses:
- *       201:
- *         description: Đăng ký thành công
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 token:
- *                   type: string
- *                   description: JWT token
- *                 user:
- *                   $ref: '#/components/schemas/User'
- *       400:
- *         description: Dữ liệu không hợp lệ
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
- *       409:
- *         description: Email đã tồn tại
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Error'
- */
-router.post("/register", register);
-
-// Protected routes
-router.use("/me", authenticateJWT);
-router.get("/me", getCurrentUser);
-
-export default router; 
+export default router;

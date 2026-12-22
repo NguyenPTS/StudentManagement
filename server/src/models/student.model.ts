@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 export interface IStudent extends mongoose.Document {
+  user?: mongoose.Types.ObjectId;
   mssv: string;
   name: string;
   dob: Date;
@@ -20,6 +21,12 @@ export interface IStudent extends mongoose.Document {
 
 const studentSchema = new mongoose.Schema(
   {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      unique: true,
+      sparse: true,
+    },
     mssv: {
       type: String,
       required: [true, "Mã số sinh viên là bắt buộc"],

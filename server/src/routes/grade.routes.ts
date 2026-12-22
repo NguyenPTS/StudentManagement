@@ -1,50 +1,48 @@
-import { Router } from 'express';
+import { Router } from "express";
 import {
   createOrUpdateGrade,
   getStudentGrade,
   getClassGrades,
   getClassStatistics,
   deleteGrade,
-} from '../controllers/grade.controller';
-import { authenticate } from '../middleware/auth';
-import { authorize } from '../middleware/authorize';
-import { RequestHandler } from 'express-serve-static-core';
+} from "../controllers/grade.controller";
+import { authenticateJWT, authorizeRole } from "../middlewares/auth.middleware";
+import { validate } from "../middlewares/validate.middleware";
+import { saveGradeSchema } from "../validators/management.validator";
 
 const router = Router();
 
-// Protected routes - require authentication
-router.use(authenticate as RequestHandler);
+router.use(authenticateJWT);
 
-// Routes accessible by both teachers and admins
 router.get(
-  '/class/:classId/statistics',
-  authorize(['teacher', 'admin']) as RequestHandler,
-  getClassStatistics as RequestHandler
+  "/class/:classId/statistics",
+  authorizeRole(["teacher", "admin"]),
+  getClassStatistics
 );
 
 router.get(
-  '/class/:classId',
-  authorize(['teacher', 'admin']) as RequestHandler,
-  getClassGrades as RequestHandler
+  "/class/:classId",
+  authorizeRole(["teacher", "admin"]),
+  getClassGrades
 );
 
 router.get(
-  '/student/:studentId/class/:classId',
-  authorize(['teacher', 'admin']) as RequestHandler,
-  getStudentGrade as RequestHandler
+  "/student/:studentId/class/:classId",
+  authorizeRole(["teacher", "admin"]),
+  getStudentGrade
 );
 
-// Routes accessible only by teachers
 router.post(
-  '/',
-  authorize(['teacher']) as RequestHandler,
-  createOrUpdateGrade as RequestHandler
+  "/",
+  authorizeRole(["teacher", "admin"]),
+  validate(saveGradeSchema),
+  createOrUpdateGrade
 );
 
 router.delete(
-  '/student/:studentId/class/:classId',
-  authorize(['teacher']) as RequestHandler,
-  deleteGrade as RequestHandler
+  "/student/:studentId/class/:classId",
+  authorizeRole(["teacher", "admin"]),
+  deleteGrade
 );
 
-export default router; 
+export default router;

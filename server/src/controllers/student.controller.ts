@@ -1,6 +1,13 @@
 import { Request, Response, NextFunction } from "express";
+import bcrypt from "bcryptjs";
 import Student from "../models/student.model";
+import User from "../models/user.model";
 import { AuthenticatedRequest } from "../middlewares/auth.middleware";
+import {
+  buildPaginatedResponse,
+  escapeRegex,
+  parsePagination,
+} from "../utils/pagination";
 
 export const getStudents = async (
   req: AuthenticatedRequest,
@@ -8,33 +15,35 @@ export const getStudents = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    console.log('Get students request received');
-    console.log('Request query:', req.query);
-    console.log('Request headers:', req.headers);
-    console.log('User from token:', req.user);
-
     const {
       name,
+      search,
       mssv,
       class: classFilter,
       status,
-      page = 1,
-      limit = 10,
     } = req.query;
-    const filter: any = {};
-    if (name) filter.name = { $regex: name, $options: "i" };
-    if (mssv) filter.mssv = mssv;
-    if (classFilter) filter.class = classFilter;
-    if (status) filter.status = status;
+    const filter: Record<string, unknown> = {};
+    const nameTerm =
+      (typeof name === "string" && name.trim()) ||
+      (typeof search === "string" && search.trim()) ||
+      "";
+    if (nameTerm) {
+      const safe = { $regex: escapeRegex(nameTerm), $options: "i" };
+      filter.$or = [{ name: safe }, { mssv: safe }, { email: safe }];
+    }
+    if (typeof mssv === "string" && mssv.trim()) filter.mssv = mssv.trim();
+    if (typeof classFilter === "string" && classFilter.trim()) {
+      filter.class = classFilter.trim();
+    }
+    if (typeof status === "string" && status) filter.status = status;
 
-    console.log('MongoDB filter:', filter);
-    const students = await Student.find(filter)
-      .skip((+page - 1) * +limit)
-      .limit(+limit);
-    console.log('Found students:', students);
-    res.json(students);
+    const pagination = parsePagination(req.query as Record<string, unknown>);
+    const [students, total] = await Promise.all([
+      Student.find(filter).skip(pagination.skip).limit(pagination.limit),
+      Student.countDocuments(filter),
+    ]);
+    res.json(buildPaginatedResponse(students, total, pagination));
   } catch (error) {
-    console.error('Error in getStudents:', error);
     next(error);
   }
 };
@@ -45,21 +54,13 @@ export const getStudentById = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    console.log('Get student by id request received');
-    console.log('Student ID:', req.params.id);
-    console.log('Request headers:', req.headers);
-    console.log('User from token:', req.user);
-
     const student = await Student.findById(req.params.id);
-    console.log('Found student:', student);
     if (!student) {
-      console.log('Student not found');
       res.status(404).json({ message: "Student not found" });
       return;
     }
     res.json(student);
   } catch (error) {
-    console.error('Error in getStudentById:', error);
     next(error);
   }
 };
@@ -70,42 +71,121 @@ export const createStudent = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { 
-      name, 
-      mssv, 
+    const {
+      name,
+      mssv,
       email,
       dob,
-      class: classFilter, 
+      class: classFilter,
       phone,
       address,
-      status = "active" 
+      status = "active",
+      accountPassword,
     } = req.body;
 
-    // Kiểm tra MSSV đã tồn tại chưa
     const existingStudent = await Student.findOne({ $or: [{ mssv }, { email }] });
     if (existingStudent) {
-      res.status(400).json({ 
-        message: existingStudent.mssv === mssv 
-          ? "MSSV đã tồn tại" 
-          : "Email đã tồn tại" 
+      res.status(409).json({
+        message:
+          existingStudent.mssv === mssv
+            ? "MSSV đã tồn tại"
+            : "Email đã tồn tại",
       });
       return;
     }
 
-    // Tạo sinh viên mới
+    let createdUserId: unknown = undefined;
+    if (accountPassword) {
+      const existingUser = await User.findOne({ email });
+      if (existingUser) {
+        res.status(409).json({
+          message: "Email đã được sử dụng cho một tài khoản khác",
+        });
+        return;
+      }
+
+      const hashedPassword = await bcrypt.hash(accountPassword, 10);
+      const user = new User({
+        name,
+        email,
+        password: hashedPassword,
+        role: "student",
+        status: "active",
+      });
+      await user.save();
+      createdUserId = user._id;
+    }
+
     const student = new Student({
       name,
       mssv,
       email,
       dob: new Date(dob),
       class: classFilter,
-      phone,
+      ...(phone ? { phone } : {}),
       address,
-      status
+      status,
+      ...(createdUserId ? { user: createdUserId } : {}),
     });
 
     await student.save();
     res.status(201).json(student);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const provisionStudentAccount = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { password } = req.body;
+
+    const student = await Student.findById(id);
+    if (!student) {
+      res.status(404).json({ message: "Không tìm thấy sinh viên" });
+      return;
+    }
+
+    if (student.user) {
+      res.status(409).json({ message: "Sinh viên này đã được cấp tài khoản" });
+      return;
+    }
+
+    const existingUser = await User.findOne({ email: student.email });
+    if (existingUser) {
+      res.status(409).json({
+        message: "Email của sinh viên đã tồn tại trong danh sách người dùng",
+      });
+      return;
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = new User({
+      name: student.name,
+      email: student.email,
+      password: hashedPassword,
+      role: "student",
+      status: "active",
+    });
+    await user.save();
+
+    student.user = user._id;
+    await student.save();
+
+    res.status(201).json({
+      student,
+      account: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -117,11 +197,31 @@ export const updateStudent = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { name, mssv, class: classFilter, status } = req.body;
+    const {
+      name,
+      mssv,
+      email,
+      dob,
+      class: classFilter,
+      phone,
+      address,
+      status,
+    } = req.body;
+
+    const updateFields: Record<string, unknown> = {};
+    if (name !== undefined) updateFields.name = name;
+    if (mssv !== undefined) updateFields.mssv = mssv;
+    if (email !== undefined) updateFields.email = email;
+    if (dob !== undefined) updateFields.dob = new Date(dob);
+    if (classFilter !== undefined) updateFields.class = classFilter;
+    if (phone !== undefined) updateFields.phone = phone;
+    if (address !== undefined) updateFields.address = address;
+    if (status !== undefined) updateFields.status = status;
+
     const student = await Student.findByIdAndUpdate(
       req.params.id,
-      { name, mssv, class: classFilter, status },
-      { new: true }
+      updateFields,
+      { new: true, runValidators: true }
     );
     if (!student) {
       res.status(404).json({ message: "Student not found" });

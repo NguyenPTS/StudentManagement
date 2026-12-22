@@ -7,184 +7,64 @@ const swaggerOptions = {
     info: {
       title: "Student Management API",
       version: "1.0.0",
-      description: "API documentation for the Student Management system",
+      description:
+        "REST API cho hệ thống quản lý sinh viên (Auth, Users, Students, Classes, Teachers, Grades, Password Reset).",
     },
     servers: [
       {
-        url: "http://localhost:5000", // Thay đổi URL nếu cần
-        description: "Development server",
+        url: "http://localhost:5000",
+        description: "Local development server",
       },
     ],
     components: {
       securitySchemes: {
+        cookieAuth: {
+          type: "apiKey",
+          in: "cookie",
+          name: "access_token",
+          description: "HttpOnly JWT cookie được gắn tự động sau khi đăng nhập.",
+        },
         bearerAuth: {
           type: "http",
           scheme: "bearer",
           bearerFormat: "JWT",
-          description:
-            'JWT Authorization header using the Bearer scheme. Example: "Authorization: Bearer {token}"',
+          description: 'JWT Bearer header: "Authorization: Bearer {token}"',
         },
       },
       schemas: {
         Error: {
           type: "object",
           properties: {
-            message: {
-              type: "string",
-              description: "Error message",
-            },
+            message: { type: "string" },
+            errors: { type: "object" },
+          },
+        },
+        Pagination: {
+          type: "object",
+          properties: {
+            total: { type: "integer" },
+            page: { type: "integer" },
+            limit: { type: "integer" },
+            pages: { type: "integer" },
           },
         },
         User: {
           type: "object",
           properties: {
-            _id: {
-              type: "string",
-              description: "User ID",
-            },
-            name: {
-              type: "string",
-              description: "User's full name",
-            },
-            email: {
-              type: "string",
-              description: "User's email address",
-            },
-            role: {
-              type: "string",
-              enum: ["admin", "teacher", "student"],
-              description: "User's role",
-            },
-            status: {
-              type: "string",
-              enum: ["active", "inactive"],
-              description: "User's status",
-            },
-          },
-        },
-        Class: {
-          type: "object",
-          properties: {
-            _id: {
-              type: "string",
-              description: "Class ID",
-            },
-            name: {
-              type: "string",
-              description: "Class name",
-            },
-            code: {
-              type: "string",
-              description: "Class code",
-            },
-            description: {
-              type: "string",
-              description: "Class description",
-            },
-            teacher: {
-              type: "string",
-              description: "Teacher ID",
-            },
-            students: {
-              type: "array",
-              items: {
-                type: "string",
-              },
-              description: "List of student IDs",
-            },
-            status: {
-              type: "string",
-              enum: ["active", "inactive"],
-              description: "Class status",
-            },
-            createdAt: {
-              type: "string",
-              format: "date-time",
-              description: "Creation timestamp",
-            },
-            updatedAt: {
-              type: "string",
-              format: "date-time",
-              description: "Last update timestamp",
-            },
-          },
-        },
-        CreateClassDTO: {
-          type: "object",
-          required: ["name", "code"],
-          properties: {
-            name: {
-              type: "string",
-              description: "Class name",
-            },
-            code: {
-              type: "string",
-              description: "Class code",
-            },
-            description: {
-              type: "string",
-              description: "Class description",
-            },
-            teacher: {
-              type: "string",
-              description: "Teacher ID",
-            },
-          },
-        },
-        UpdateClassDTO: {
-          type: "object",
-          properties: {
-            name: {
-              type: "string",
-              description: "Class name",
-            },
-            code: {
-              type: "string",
-              description: "Class code",
-            },
-            description: {
-              type: "string",
-              description: "Class description",
-            },
-            teacher: {
-              type: "string",
-              description: "Teacher ID",
-            },
-            status: {
-              type: "string",
-              enum: ["active", "inactive"],
-              description: "Class status",
-            },
-          },
-        },
-        ClassStats: {
-          type: "object",
-          properties: {
-            totalStudents: {
-              type: "number",
-              description: "Total number of students",
-            },
-            averageScore: {
-              type: "number",
-              description: "Average score of all students",
-            },
-            attendanceRate: {
-              type: "number",
-              description: "Average attendance rate",
-            },
+            _id: { type: "string" },
+            name: { type: "string" },
+            email: { type: "string", format: "email" },
+            role: { type: "string", enum: ["admin", "teacher"] },
+            status: { type: "string", enum: ["active", "inactive", "blocked"] },
+            createdAt: { type: "string", format: "date-time" },
+            updatedAt: { type: "string", format: "date-time" },
           },
         },
       },
     },
-    security: [
-      {
-        bearerAuth: [],
-      },
-    ],
+    security: [{ cookieAuth: [] }, { bearerAuth: [] }],
   },
-  apis: [path.join(__dirname, "../routes/*.ts")], // Sử dụng đường dẫn tuyệt đối
+  apis: [path.join(__dirname, "../routes/*.ts")],
 };
 
 export const swaggerSpec = swaggerJSDoc(swaggerOptions);
-
-

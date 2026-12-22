@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-export type Role = "admin" | "teacher";
+export type Role = "admin" | "teacher" | "student";
 export type Status = "active" | "inactive" | "blocked";
 
 export interface IUser {
@@ -42,7 +42,7 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: {
-        values: ["admin", "teacher"],
+        values: ["admin", "teacher", "student"],
         message: "Vai trò không hợp lệ",
       },
       default: "teacher",
@@ -57,11 +57,9 @@ const userSchema = new mongoose.Schema(
     },
     resetPasswordToken: {
       type: String,
-      default: "",
     },
     resetPasswordExpires: {
       type: Date,
-      default: new Date(),
     },
   },
 

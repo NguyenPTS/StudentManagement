@@ -1,15 +1,7 @@
 import mongoose from "mongoose";
-import { Class } from "../models/class.model";
+import { Class, IClass } from "../models/class.model";
 import { ITeacher } from "../models/teacher.model";
 import { IStudent } from "../models/student.model";
-import { IClass } from "../models/class.model";
-import { Types } from "mongoose";
-
-// Helper function to convert day names to numbers (0 = Sunday, 1 = Monday, etc.)
-function getDayNumber(day: string): number {
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  return days.indexOf(day);
-}
 
 export async function seedClasses(
   teachers: (ITeacher & { _id: mongoose.Types.ObjectId })[],
@@ -17,67 +9,102 @@ export async function seedClasses(
 ) {
   try {
     console.log("Creating classes...");
-
-    // Delete all existing classes
     await Class.deleteMany({});
+
+    const activeStudents = students.filter((s) => s.status === "active");
 
     const classTemplates = [
       {
-        name: "Mathematics 101",
+        name: "Giải tích & Đại số tuyến tính",
         code: "MATH101",
-        description: "Introduction to Calculus and Linear Algebra",
-        teacherIndex: 0, // For the Mathematics teacher
-        subject: "Mathematics",
-        days: ["Monday", "Wednesday"]
+        description: "Nền tảng toán cao cấp cho kỹ thuật và khoa học máy tính",
+        teacherIndex: 0,
+        subject: "Toán học",
+        maxStudents: 20,
+        studentSlice: activeStudents.slice(0, 16),
+        schedule: [
+          { dayOfWeek: 1, startTime: "07:30", endTime: "09:30" },
+          { dayOfWeek: 3, startTime: "07:30", endTime: "09:30" },
+        ],
       },
       {
-        name: "Physics 101",
+        name: "Vật lý đại cương",
         code: "PHYS101",
-        description: "Fundamentals of Physics",
-        teacherIndex: 1, // For the Physics teacher
-        subject: "Physics",
-        days: ["Tuesday", "Thursday"]
+        description: "Cơ học, nhiệt học và điện từ học cơ bản",
+        teacherIndex: 1,
+        subject: "Vật lý",
+        maxStudents: 15, // 14/15 = 93% => demonstrates capacity alert
+        studentSlice: activeStudents.slice(0, 14),
+        schedule: [
+          { dayOfWeek: 2, startTime: "08:00", endTime: "10:00" },
+          { dayOfWeek: 4, startTime: "08:00", endTime: "10:00" },
+        ],
       },
       {
-        name: "Programming Fundamentals",
+        name: "Lập trình cơ sở",
         code: "CS101",
-        description: "Introduction to Programming and Computer Science",
-        teacherIndex: 2, // For the Computer Science teacher
-        subject: "Computer Science",
-        days: ["Wednesday", "Friday"]
-      }
+        description: "Tư duy thuật toán và lập trình TypeScript / JavaScript",
+        teacherIndex: 2,
+        subject: "Khoa học máy tính",
+        maxStudents: 25,
+        studentSlice: activeStudents.slice(0, 18),
+        schedule: [
+          { dayOfWeek: 1, startTime: "13:30", endTime: "15:30" },
+          { dayOfWeek: 5, startTime: "09:00", endTime: "11:00" },
+        ],
+      },
+      {
+        name: "Cấu trúc dữ liệu & Giải thuật",
+        code: "CS201",
+        description: "Cây, đồ thị, quy hoạch động và phân tích độ phức tạp",
+        teacherIndex: 2,
+        subject: "Khoa học máy tính",
+        maxStudents: 20,
+        studentSlice: activeStudents.slice(0, 15),
+        schedule: [
+          { dayOfWeek: 3, startTime: "13:30", endTime: "15:30" },
+          { dayOfWeek: 6, startTime: "08:30", endTime: "10:30" },
+        ],
+      },
+      {
+        name: "Xác suất & Thống kê ứng dụng",
+        code: "STAT202",
+        description: "Phân phối xác suất, kiểm định giả thuyết và hồi quy",
+        teacherIndex: 0,
+        subject: "Thống kê",
+        maxStudents: 20,
+        studentSlice: activeStudents.slice(4, 20),
+        schedule: [
+          { dayOfWeek: 2, startTime: "14:00", endTime: "16:00" },
+          { dayOfWeek: 4, startTime: "14:00", endTime: "16:00" },
+        ],
+      },
     ];
 
-    const classes = classTemplates.map((template) => {
-      // Distribute students evenly among classes
-      const classStudents = students.filter((_, index) => index % classTemplates.length === template.teacherIndex);
-
-      return {
-        name: template.name,
-        code: template.code,
-        description: template.description,
-        teacher: teachers[template.teacherIndex]._id,
-        students: classStudents.map(student => student._id),
-        schedule: template.days.map(day => ({
-          dayOfWeek: getDayNumber(day),
-          startTime: "09:00",
-          endTime: "10:30",
-        })),
-        maxStudents: 30,
-        status: "active" as const
-      };
-    });
+    const classes = classTemplates.map((template) => ({
+      name: template.name,
+      code: template.code,
+      description: template.description,
+      subject: template.subject,
+      academicYear: "2025-2026",
+      semester: 1,
+      teacher: teachers[template.teacherIndex].user,
+      students: template.studentSlice.map((student) => student._id),
+      schedule: template.schedule,
+      maxStudents: template.maxStudents,
+      status: "active" as const,
+    }));
 
     const createdClasses = await Class.create(classes);
 
-    console.log("✅ Classes seeded successfully:");
+    console.log("Classes seeded successfully:");
     createdClasses.forEach((cls: IClass) => {
-      console.log(`  - ${cls.name} (${cls.code})`);
+      console.log(`  - ${cls.code}: ${cls.name} (${cls.students.length}/${cls.maxStudents})`);
     });
 
     return createdClasses;
   } catch (error) {
-    console.error("❌ Error seeding classes:", error);
+    console.error("Error seeding classes:", error);
     throw error;
   }
-} 
+}

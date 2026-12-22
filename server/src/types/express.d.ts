@@ -1,15 +1,15 @@
-import { Role, Status } from "../models/user.model";
+import { Role } from "../models/user.model";
 
 declare global {
   namespace Express {
     interface Request {
       user?: {
-        _id: string;
-        name: string;
+        id: string;
         email: string;
         role: Role;
-        status: Status;
       };
     }
   }
-} 
+}
+
+export {};

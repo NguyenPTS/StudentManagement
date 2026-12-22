@@ -1,8 +1,39 @@
-import { Request, Response, NextFunction } from "express";
+import { Request, Response, NextFunction, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/user.model";
-import { AuthenticatedRequest } from "../middlewares/auth.middleware";
+import {
+  AUTH_COOKIE_NAME,
+  AuthenticatedRequest,
+} from "../middlewares/auth.middleware";
+import { env, getJwtSecret } from "../config/env";
+
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+const getAuthCookieOptions = (): CookieOptions => ({
+  httpOnly: true,
+  sameSite: "lax",
+  secure: env.isProduction,
+  maxAge: ONE_HOUR_MS,
+  path: "/",
+});
+
+const sanitizeUser = (user: any) => ({
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  status: user.status,
+  createdAt: user.createdAt,
+  updatedAt: user.updatedAt,
+});
+
+const signUserToken = (user: { _id: unknown; email: string; role: string }) =>
+  jwt.sign(
+    { id: String(user._id), email: user.email, role: user.role },
+    getJwtSecret(),
+    { expiresIn: "1h" }
+  );
 
 export const login = async (
   req: Request,
@@ -12,61 +43,34 @@ export const login = async (
   try {
     const { email, password } = req.body;
 
-    // Tìm người dùng trong cơ sở dữ liệu
     const user = await User.findOne({ email });
-    console.log('Found user:', user);
     if (!user) {
-      res.status(404).json({ message: "Tài khoản không tồn tại" });
+      res.status(401).json({ message: "Email hoặc mật khẩu không đúng" });
       return;
     }
 
-    // Kiểm tra trạng thái tài khoản
     if (user.status === "blocked" || user.status === "inactive") {
-      res.status(403).json({ message: user.status === "blocked" ? "Tài khoản đã bị khóa" : "Tài khoản chưa được kích hoạt" });
+      res.status(403).json({
+        message:
+          user.status === "blocked"
+            ? "Tài khoản đã bị khóa"
+            : "Tài khoản chưa được kích hoạt",
+      });
       return;
     }
 
-    // Kiểm tra mật khẩu
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      res.status(400).json({ message: "Mật khẩu không đúng" });
+      res.status(401).json({ message: "Email hoặc mật khẩu không đúng" });
       return;
     }
 
-    // Tạo JWT token
-    const token = jwt.sign(
-      { id: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET!,
-      { expiresIn: "1h" }
-    );
+    const token = signUserToken(user);
+    res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
 
-    console.log('Response data:', {
-      token,
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        status: user.status,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt
-      }
-    });
-
-    // Trả về thông tin người dùng và token
-    const userResponse = {
-      _id: user._id,
-      name: user.name || 'Admin',
-      email: user.email,
-      role: user.role,
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt
-    };
-    console.log('User response:', userResponse);
     res.status(200).json({
       token,
-      user: userResponse
+      user: sanitizeUser(user),
     });
   } catch (error) {
     next(error);
@@ -79,51 +83,43 @@ export const register = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
 
-    // Kiểm tra email đã tồn tại
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      res.status(400).json({ message: "Email đã được sử dụng" });
+      res.status(409).json({ message: "Email đã được sử dụng" });
       return;
     }
 
-    // Mã hóa mật khẩu
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Tạo user mới
+    // Server always enforces teacher role & active status for public registration
     const user = new User({
       name,
       email,
       password: hashedPassword,
-      role: role || "student",
+      role: "teacher",
       status: "active",
     });
 
     await user.save();
 
-    // Tạo JWT token
-    const token = jwt.sign(
-      { id: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET!,
-      { expiresIn: "1h" }
-    );
+    const token = signUserToken(user);
+    res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
 
     res.status(201).json({
       token,
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        status: user.status,
-        createdAt: user.createdAt,
-      },
+      user: sanitizeUser(user),
     });
   } catch (error) {
     next(error);
   }
+};
+
+export const logout = (_req: Request, res: Response): void => {
+  const { maxAge: _, ...clearOptions } = getAuthCookieOptions();
+  res.clearCookie(AUTH_COOKIE_NAME, clearOptions);
+  res.status(200).json({ message: "Đăng xuất thành công" });
 };
 
 export const getCurrentUser = async (
@@ -132,12 +128,65 @@ export const getCurrentUser = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const user = await User.findById(req.user?.id).select("-password");
+    const user = await User.findById(req.user?.id).select(
+      "-password -resetPasswordToken -resetPasswordExpires"
+    );
     if (!user) {
       res.status(404).json({ message: "Không tìm thấy người dùng" });
       return;
     }
-    res.json(user);
+    res.json(sanitizeUser(user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateCurrentUser = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { name } = req.body;
+    const user = await User.findByIdAndUpdate(
+      req.user?.id,
+      { name },
+      { new: true, runValidators: true }
+    ).select("-password -resetPasswordToken -resetPasswordExpires");
+
+    if (!user) {
+      res.status(404).json({ message: "Không tìm thấy người dùng" });
+      return;
+    }
+    res.json(sanitizeUser(user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const changePassword = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const user = await User.findById(req.user?.id);
+    if (!user) {
+      res.status(404).json({ message: "Không tìm thấy người dùng" });
+      return;
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    if (!isMatch) {
+      res.status(400).json({ message: "Mật khẩu hiện tại không đúng" });
+      return;
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    res.status(200).json({ message: "Đổi mật khẩu thành công" });
   } catch (error) {
     next(error);
   }

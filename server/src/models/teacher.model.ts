@@ -155,7 +155,7 @@ const teacherSchema = new Schema<ITeacher>(
     timestamps: true,
     toJSON: {
       virtuals: true,
-      transform: function(doc, ret) {
+      transform: function (_doc, ret: Record<string, any>) {
         ret.id = ret._id;
         delete ret._id;
         delete ret.__v;
@@ -166,20 +166,19 @@ const teacherSchema = new Schema<ITeacher>(
 );
 
 // Indexes
-teacherSchema.index({ user: 1 });
 teacherSchema.index({ status: 1 });
 teacherSchema.index({ subjects: 1 });
 teacherSchema.index({ 'schedule.dayOfWeek': 1, 'schedule.startTime': 1 });
 
 // Virtual for full name
 teacherSchema.virtual('fullName').get(function(this: ITeacher) {
-  return this.user ? `${(this.user as any).firstName} ${(this.user as any).lastName}` : '';
+  return this.user ? (this.user as any).name || '' : '';
 });
 
-// Method to calculate average rating
+// Method to return average rating (addRating already maintains the running mean in this.rating)
 teacherSchema.methods.calculateAverageRating = function() {
   if (this.totalRatings === 0) return 0;
-  return this.rating / this.totalRatings;
+  return Number(this.rating.toFixed(2));
 };
 
 // Method to add a new rating

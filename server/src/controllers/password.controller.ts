@@ -16,12 +16,12 @@ export const forgotPassword = async (
   try {
     const { email } = req.body;
 
-    // Tìm user theo email
     const user = await User.findOne({ email });
     if (!user) {
-      res
-        .status(404)
-        .json({ message: "Không tìm thấy tài khoản với email này" });
+      // Return generic success message to prevent email enumeration
+      res.status(200).json({
+        message: "Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi",
+      });
       return;
     }
 

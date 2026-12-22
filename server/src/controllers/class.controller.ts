@@ -1,158 +1,319 @@
-import { Request, Response } from "express";
-import { Class, IClass } from "../models/class.model";
-import Student, { IStudent } from "../models/student.model";
+import { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
+import { Class } from "../models/class.model";
+import Student from "../models/student.model";
+import Grade from "../models/grade.model";
+import Attendance from "../models/attendance.model";
+import { AuthenticatedRequest } from "../middlewares/auth.middleware";
+import {
+  buildPaginatedResponse,
+  escapeRegex,
+  parsePagination,
+} from "../utils/pagination";
+import {
+  canManageClass,
+  hasScheduleOverlap,
+  summarizeAttendanceStatuses,
+} from "../utils/academic";
 
-// Helper function to calculate average score
-const calculateAverageScore = (scores: number[]): number => {
-  if (!scores.length) return 0;
-  return scores.reduce((sum, score) => sum + score, 0) / scores.length;
+const pickClassFields = (body: Record<string, any>) => {
+  const allowed: Record<string, any> = {};
+  const keys = [
+    "name",
+    "code",
+    "description",
+    "schedule",
+    "maxStudents",
+    "status",
+    "academicYear",
+    "semester",
+    "subject",
+  ] as const;
+  for (const key of keys) {
+    if (body[key] !== undefined) {
+      allowed[key] = body[key];
+    }
+  }
+  if (body.teacherId !== undefined) {
+    allowed.teacher = body.teacherId;
+  } else if (body.teacher !== undefined) {
+    allowed.teacher = body.teacher;
+  }
+  return allowed;
 };
 
-// Helper function to calculate attendance rate
-const calculateAttendanceRate = (attendance: { present: number; total: number }): number => {
-  if (!attendance.total) return 0;
-  return (attendance.present / attendance.total) * 100;
-};
-
-export const getAll = async (req: Request, res: Response) => {
+export const getAll = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const classes = await Class.find()
-      .populate("teacher", "name email")
-      .populate("students", "name email");
-    res.json(classes);
+    const { status, academicYear, semester, subject, search } = req.query;
+    const filter: Record<string, unknown> = {};
+    if (typeof status === "string" && status) filter.status = status;
+    if (typeof academicYear === "string" && academicYear) {
+      filter.academicYear = academicYear;
+    }
+    if (semester !== undefined && semester !== "") {
+      filter.semester = Number(semester);
+    }
+    if (typeof subject === "string" && subject.trim()) {
+      filter.subject = { $regex: escapeRegex(subject.trim()), $options: "i" };
+    }
+    if (typeof search === "string" && search.trim()) {
+      const safe = { $regex: escapeRegex(search.trim()), $options: "i" };
+      filter.$or = [{ name: safe }, { code: safe }, { subject: safe }];
+    }
+
+    const pagination = parsePagination(req.query as Record<string, unknown>);
+    const [classes, total] = await Promise.all([
+      Class.find(filter)
+        .populate("teacher", "name email")
+        .populate("students", "name email mssv")
+        .skip(pagination.skip)
+        .limit(pagination.limit),
+      Class.countDocuments(filter),
+    ]);
+    res.json(buildPaginatedResponse(classes, total, pagination));
   } catch (error) {
-    res.status(500).json({ message: "Error fetching classes", error });
+    next(error);
   }
 };
 
-export const getById = async (req: Request, res: Response) => {
+export const getById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
     const classData = await Class.findById(req.params.id)
       .populate("teacher", "name email")
-      .populate("students", "name email");
+      .populate("students", "name email mssv");
     if (!classData) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
     res.json(classData);
   } catch (error) {
-    res.status(500).json({ message: "Error fetching class", error });
+    next(error);
   }
 };
 
-export const getStudents = async (req: Request, res: Response) => {
+export const getStudents = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
     const classData = await Class.findById(req.params.id).populate("students");
     if (!classData) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
     res.json(classData.students);
   } catch (error) {
-    res.status(500).json({ message: "Error fetching students", error });
+    next(error);
   }
 };
 
-export const getStats = async (req: Request, res: Response) => {
+export const getStats = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const classData = await Class.findById(req.params.id)
-      .populate<{ students: IStudent[] }>("students")
-      .populate("teacher", "name email");
-    
+    const classData = await Class.findById(req.params.id);
     if (!classData) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
 
-    const stats = {
-      totalStudents: classData.students.length,
-      averageScore: calculateAverageScore(classData.students.map(student => student.averageScore || 0)),
-      attendanceRate: calculateAttendanceRate({
-        present: classData.students.reduce((sum, student) => sum + (student.attendance?.present || 0), 0),
-        total: classData.students.reduce((sum, student) => sum + (student.attendance?.total || 0), 0),
-      }),
-    };
+    const [grades, attendanceSessions] = await Promise.all([
+      Grade.find({ classId: classData._id }),
+      Attendance.find({ classId: classData._id }),
+    ]);
 
-    res.json(stats);
+    const gradedScores = grades
+      .map((g) => g.finalGrade)
+      .filter((score): score is number => typeof score === "number");
+    const averageScore =
+      gradedScores.length > 0
+        ? Number(
+            (
+              gradedScores.reduce((sum, s) => sum + s, 0) / gradedScores.length
+            ).toFixed(2)
+          )
+        : 0;
+
+    const allStatuses = attendanceSessions.flatMap((session) =>
+      session.records.map((r) => r.status)
+    );
+    const attendanceSummary = summarizeAttendanceStatuses(allStatuses);
+
+    res.json({
+      totalStudents: classData.students.length,
+      totalSessions: attendanceSessions.length,
+      averageScore,
+      attendanceRate: attendanceSummary.attendanceRate,
+    });
   } catch (error) {
-    res.status(500).json({ message: "Error fetching class statistics", error });
+    next(error);
   }
 };
 
-export const create = async (req: Request & { user?: { _id: mongoose.Types.ObjectId } }, res: Response) => {
+export const create = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
+    const fields = pickClassFields(req.body);
     const newClass = new Class({
-      ...req.body,
-      teacher: req.body.teacherId || req.user?._id,
-      status: req.body.status || 'active'
+      ...fields,
+      teacher: fields.teacher || req.user?.id,
+      status: fields.status || "active",
     });
     await newClass.save();
     res.status(201).json(newClass);
   } catch (error) {
-    console.error('Error creating class:', error);
-    res.status(500).json({ message: "Error creating class", error });
+    next(error);
   }
 };
 
-export const update = async (req: Request, res: Response) => {
+export const update = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const updatedClass = await Class.findByIdAndUpdate(
-      req.params.id,
-      { ...req.body },
-      { new: true }
-    );
+    const fields = pickClassFields(req.body);
+    const updatedClass = await Class.findByIdAndUpdate(req.params.id, fields, {
+      new: true,
+      runValidators: true,
+    });
     if (!updatedClass) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
     res.json(updatedClass);
   } catch (error) {
-    res.status(500).json({ message: "Error updating class", error });
+    next(error);
   }
 };
 
-export const remove = async (req: Request, res: Response) => {
+export const remove = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
     const deletedClass = await Class.findByIdAndDelete(req.params.id);
     if (!deletedClass) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
     res.json({ message: "Class deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Error deleting class", error });
+    next(error);
   }
 };
 
-export const addStudent = async (req: Request, res: Response) => {
+export const addStudent = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
     const { studentId } = req.body;
     const classData = await Class.findById(req.params.id);
-    
+
     if (!classData) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
     }
 
-    if (classData.students.includes(studentId)) {
-      return res.status(400).json({ message: "Student already in class" });
+    if (!canManageClass(classData.teacher, req.user)) {
+      res.status(403).json({
+        message: "Chỉ quản trị viên hoặc giáo viên phụ trách lớp mới có quyền ghi danh",
+      });
+      return;
+    }
+
+    const studentExists = await Student.findById(studentId);
+    if (!studentExists) {
+      res.status(404).json({ message: "Student not found" });
+      return;
+    }
+
+    if (
+      classData.students.some(
+        (id: mongoose.Types.ObjectId) => id.toString() === String(studentId)
+      )
+    ) {
+      res.status(400).json({ message: "Sinh viên đã có trong lớp này" });
+      return;
     }
 
     if (classData.students.length >= classData.maxStudents) {
-      return res.status(400).json({ message: "Class is full" });
+      res.status(400).json({ message: "Lớp đã đủ sĩ số tối đa" });
+      return;
     }
 
-    classData.students.push(studentId);
+    // Check schedule conflicts with other active classes in the same term
+    if (classData.schedule && classData.schedule.length > 0) {
+      const otherClasses = await Class.find({
+        _id: { $ne: classData._id },
+        status: "active",
+        academicYear: classData.academicYear,
+        semester: classData.semester,
+        students: studentId,
+      });
+
+      const conflictClass = otherClasses.find((other) =>
+        hasScheduleOverlap(classData.schedule, other.schedule)
+      );
+
+      if (conflictClass) {
+        res.status(409).json({
+          message: `Trùng lịch học với lớp ${conflictClass.name} (${conflictClass.code})`,
+          conflictClass: {
+            id: conflictClass._id,
+            name: conflictClass.name,
+            code: conflictClass.code,
+          },
+        });
+        return;
+      }
+    }
+
+    classData.students.push(new mongoose.Types.ObjectId(studentId));
     await classData.save();
 
     res.json(classData);
   } catch (error) {
-    res.status(500).json({ message: "Error adding student to class", error });
+    next(error);
   }
 };
 
-export const removeStudent = async (req: Request, res: Response) => {
+export const removeStudent = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const { studentId } = req.params;
+    const studentId = req.params.studentId;
     const classData = await Class.findById(req.params.id);
-    
+
     if (!classData) {
-      return res.status(404).json({ message: "Class not found" });
+      res.status(404).json({ message: "Class not found" });
+      return;
+    }
+
+    if (!canManageClass(classData.teacher, req.user)) {
+      res.status(403).json({
+        message: "Chỉ quản trị viên hoặc giáo viên phụ trách lớp mới có quyền gỡ sinh viên",
+      });
+      return;
     }
 
     classData.students = classData.students.filter(
@@ -162,7 +323,7 @@ export const removeStudent = async (req: Request, res: Response) => {
 
     res.json(classData);
   } catch (error) {
-    res.status(500).json({ message: "Error removing student from class", error });
+    next(error);
   }
 };
 
@@ -175,7 +336,7 @@ const classController = {
   update,
   remove,
   addStudent,
-  removeStudent
+  removeStudent,
 };
 
-export default classController; 
+export default classController;

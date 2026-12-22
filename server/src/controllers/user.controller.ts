@@ -1,60 +1,77 @@
-import { Response } from "express";
-import User from "../models/user.model";
+import { Response, NextFunction } from "express";
+import User, { Status } from "../models/user.model";
 import bcrypt from "bcryptjs";
 import { AuthenticatedRequest } from "../middlewares/auth.middleware";
-import { Status } from "../models/user.model";
+import {
+  buildPaginatedResponse,
+  escapeRegex,
+  parsePagination,
+} from "../utils/pagination";
 
 export const getUsers = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ): Promise<void> => {
   try {
-    const { role, status } = req.query;
-    const filter: any = {};
+    const { role, status, search } = req.query;
+    const filter: Record<string, unknown> = {};
 
-    if (role) filter.role = role;
-    if (status) filter.status = status;
+    if (typeof role === "string" && role) filter.role = role;
+    if (typeof status === "string" && status) filter.status = status;
+    if (typeof search === "string" && search.trim()) {
+      const safe = { $regex: escapeRegex(search.trim()), $options: "i" };
+      filter.$or = [{ name: safe }, { email: safe }];
+    }
 
-    const users = await User.find(filter).select("-password");
-    res.json(users);
+    const pagination = parsePagination(req.query as Record<string, unknown>);
+    const [users, total] = await Promise.all([
+      User.find(filter)
+        .select("-password -resetPasswordToken -resetPasswordExpires")
+        .skip(pagination.skip)
+        .limit(pagination.limit),
+      User.countDocuments(filter),
+    ]);
+
+    res.json(buildPaginatedResponse(users, total, pagination));
   } catch (error) {
-    console.error("Lỗi khi lấy danh sách người dùng:", error);
-    res.status(500).json({ message: "Lỗi máy chủ" });
+    next(error);
   }
 };
 
 export const getUserById = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ): Promise<void> => {
   try {
-    const user = await User.findById(req.params.id).select("-password");
+    const user = await User.findById(req.params.id).select(
+      "-password -resetPasswordToken -resetPasswordExpires"
+    );
     if (!user) {
       res.status(404).json({ message: "Người dùng không tồn tại" });
       return;
     }
     res.json(user);
   } catch (error) {
-    console.error("Lỗi khi lấy thông tin người dùng:", error);
-    res.status(500).json({ message: "Lỗi máy chủ" });
+    next(error);
   }
 };
 
 export const createUser = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ): Promise<void> => {
   try {
     const { email, password, role, name, status } = req.body;
 
-    // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      res.status(400).json({ message: "Email đã tồn tại" });
+      res.status(409).json({ message: "Email đã tồn tại" });
       return;
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = new User({
@@ -66,122 +83,73 @@ export const createUser = async (
     });
 
     await user.save();
-    const { password: _, ...userResponse } = user.toObject();
+    const {
+      password: _p,
+      resetPasswordToken: _t,
+      resetPasswordExpires: _e,
+      ...userResponse
+    } = user.toObject();
     res.status(201).json(userResponse);
   } catch (error) {
-    console.error("Lỗi khi tạo người dùng:", error);
-    if (error instanceof Error) {
-      res.status(400).json({ message: error.message });
-    } else {
-      res.status(500).json({ message: "Lỗi máy chủ" });
-    }
+    next(error);
   }
 };
 
 export const updateUser = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ): Promise<void> => {
-  console.log("=== Update User ===");
-  console.log("1. Request details:", {
-    params: req.params,
-    body: req.body,
-    user: req.user,
-  });
-
   try {
     const { id } = req.params;
-    const { name, email, role, status } = req.body;
+    const { name, email, role, status, password } = req.body;
 
-    console.log("2. Finding user with ID:", id);
     const user = await User.findById(id);
-    console.log("3. Found user:", user);
-
     if (!user) {
-      console.log("4. User not found");
       res.status(404).json({ message: "Người dùng không tồn tại" });
       return;
     }
 
-    console.log("5. Current user data:", {
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      status: user.status,
-    });
-
-    // Nếu chỉ có status được gửi lên, chỉ cập nhật status
-    if (Object.keys(req.body).length === 1 && status) {
-      console.log("6. Updating only status:", { status });
-      if (!["active", "inactive", "blocked"].includes(status)) {
-        console.log("7. Invalid status:", status);
-        res.status(400).json({ message: "Trạng thái không hợp lệ" });
-        return;
-      }
-      
-      // Sử dụng findByIdAndUpdate thay vì save() để tránh validation toàn bộ document
-      const updatedUser = await User.findByIdAndUpdate(
-        id,
-        { status: status as Status },
-        { new: true, runValidators: false }
-      ).select("-password");
-      
-      console.log("8. Status updated successfully");
-      res.json(updatedUser);
-      return;
-    }
-
-    // Nếu có các trường khác, kiểm tra và cập nhật
-    console.log("9. Updating with new data:", {
-      name,
-      email,
-      role,
-      status,
-    });
-
-    // Kiểm tra email trùng lặp nếu có thay đổi email
     if (email && email !== user.email) {
       const existingUser = await User.findOne({ email });
       if (existingUser) {
-        console.log("10. Email already exists");
-        res.status(400).json({ message: "Email đã tồn tại" });
+        res.status(409).json({ message: "Email đã tồn tại" });
         return;
       }
+      user.email = email;
     }
 
-    if (name) user.name = name;
-    if (email) user.email = email;
-    if (role) user.role = role;
-    if (status) {
+    if (name !== undefined) user.name = name;
+    if (role !== undefined) user.role = role;
+    if (status !== undefined) {
       if (!["active", "inactive", "blocked"].includes(status)) {
-        console.log("11. Invalid status:", status);
         res.status(400).json({ message: "Trạng thái không hợp lệ" });
         return;
       }
       user.status = status as Status;
     }
+    if (password) {
+      user.password = await bcrypt.hash(password, 10);
+    }
 
-    console.log("12. Saving updated user...");
     await user.save();
-    console.log("13. User saved successfully");
 
-    const { password: _, ...userResponse } = user.toObject();
-    console.log("14. Sending response:", userResponse);
-
+    const {
+      password: _p,
+      resetPasswordToken: _t,
+      resetPasswordExpires: _e,
+      ...userResponse
+    } = user.toObject();
     res.json(userResponse);
   } catch (error) {
-    console.error("15. Error updating user:", {
-      message: error instanceof Error ? error.message : 'Unknown error',
-      stack: error instanceof Error ? error.stack : undefined,
-      name: error instanceof Error ? error.name : 'Error',
-    });
-    res.status(500).json({ message: "Lỗi máy chủ" });
+    next(error);
   }
 };
 
 export const deleteUser = async (
   req: AuthenticatedRequest,
-  res: Response
+  res: Response,
+  next: NextFunction
 ): Promise<void> => {
   try {
     const user = await User.findByIdAndDelete(req.params.id);
@@ -191,7 +159,6 @@ export const deleteUser = async (
     }
     res.json({ message: "Xóa người dùng thành công" });
   } catch (error) {
-    console.error("Lỗi khi xóa người dùng:", error);
-    res.status(500).json({ message: "Lỗi máy chủ" });
+    next(error);
   }
 };
