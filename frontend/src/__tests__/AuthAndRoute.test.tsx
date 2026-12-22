@@ -1,20 +1,22 @@
-import '@testing-library/jest-dom';
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { vi } from 'vitest';
 import { AuthProvider } from '../context/AuthContext';
 import ProtectedRoute from '../components/ProtectedRoute';
 import axiosInstance from '../services/axiosInstance';
 
-jest.mock('../services/axiosInstance', () => ({
-  __esModule: true,
+vi.mock('../services/axiosInstance', () => ({
   default: {
-    get: jest.fn(),
-    post: jest.fn(),
+    get: vi.fn(),
+    post: vi.fn(),
   },
 }));
 
-const mockedAxios = axiosInstance as jest.Mocked<typeof axiosInstance>;
+const mockedAxios = axiosInstance as unknown as {
+  get: ReturnType<typeof vi.fn>;
+  post: ReturnType<typeof vi.fn>;
+};
 
 const renderWithRoutes = (
   initialPath: string,
@@ -22,10 +24,7 @@ const renderWithRoutes = (
 ) =>
   render(
     <AuthProvider>
-      <MemoryRouter
-        initialEntries={[initialPath]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
           <Route path="/login" element={<div>Login Page</div>} />
           <Route path="/dashboard" element={<div>Dashboard Page</div>} />
@@ -45,7 +44,7 @@ const renderWithRoutes = (
 
 describe('AuthContext & ProtectedRoute', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('redirects unauthenticated users to /login when /auth/me fails', async () => {

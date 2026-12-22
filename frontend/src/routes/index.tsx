@@ -1,41 +1,74 @@
-import React from "react";
-import { createBrowserRouter, Navigate } from "react-router-dom";
-import Layout from "../components/layout/Layout";
-import ProtectedRoute from "../components/ProtectedRoute";
-import { useAuth } from "../context/AuthContext";
-import Login from "../pages/auth/Login";
-import Register from "../pages/auth/register";
-import ResetPassword from "../pages/auth/ResetPassword";
-import Dashboard from "../pages/dashboard";
-import StudentList from "../pages/management/students/list/StudentList";
-import StudentForm from "../pages/management/students/forms/StudentForm";
-import ClassList from "../pages/management/classes/list/ClassList";
-import ClassForm from "../pages/management/classes/forms/ClassForm";
-import ClassStudents from "../pages/management/classes/components/ClassStudents";
-import ClassAttendance from "../pages/management/classes/components/ClassAttendance";
-import TeacherList from "../pages/management/teachers/list/TeacherList";
-import TeacherForm from "../pages/management/teachers/forms/TeacherForm";
-import GradeManagement from "../pages/management/grades/GradeManagement";
-import UserManagement from "../pages/management/users/list/UserManagement";
-import CreateUserForm from "../pages/management/users/forms/CreateUserForm";
-import UserForm from "../pages/management/users/forms/UserForm";
-import StudentPortalDashboard from "../pages/portal/StudentPortalDashboard";
-import MySchedule from "../pages/portal/MySchedule";
-import MyGrades from "../pages/portal/MyGrades";
-import MyAttendance from "../pages/portal/MyAttendance";
-import Profile from "../pages/profile/Profile";
-import NotFound from "../pages/NotFound";
+import React, { Suspense, lazy } from 'react';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import Layout from '../components/layout/Layout';
+import ProtectedRoute from '../components/ProtectedRoute';
+import Loading from '../components/Loading';
+import { useAuth } from '../context/AuthContext';
+import Login from '../pages/auth/Login';
+import Register from '../pages/auth/register';
+import ResetPassword from '../pages/auth/ResetPassword';
+import NotFound from '../pages/NotFound';
+
+// Code-split heavy dashboard, charts, management, and student portal pages
+const Dashboard = lazy(() => import('../pages/dashboard'));
+const StudentList = lazy(
+  () => import('../pages/management/students/list/StudentList')
+);
+const StudentForm = lazy(
+  () => import('../pages/management/students/forms/StudentForm')
+);
+const ClassList = lazy(
+  () => import('../pages/management/classes/list/ClassList')
+);
+const ClassForm = lazy(
+  () => import('../pages/management/classes/forms/ClassForm')
+);
+const ClassStudents = lazy(
+  () => import('../pages/management/classes/components/ClassStudents')
+);
+const ClassAttendance = lazy(
+  () => import('../pages/management/classes/components/ClassAttendance')
+);
+const TeacherList = lazy(
+  () => import('../pages/management/teachers/list/TeacherList')
+);
+const TeacherForm = lazy(
+  () => import('../pages/management/teachers/forms/TeacherForm')
+);
+const GradeManagement = lazy(
+  () => import('../pages/management/grades/GradeManagement')
+);
+const UserManagement = lazy(
+  () => import('../pages/management/users/list/UserManagement')
+);
+const CreateUserForm = lazy(
+  () => import('../pages/management/users/forms/CreateUserForm')
+);
+const UserForm = lazy(
+  () => import('../pages/management/users/forms/UserForm')
+);
+const StudentPortalDashboard = lazy(
+  () => import('../pages/portal/StudentPortalDashboard')
+);
+const MySchedule = lazy(() => import('../pages/portal/MySchedule'));
+const MyGrades = lazy(() => import('../pages/portal/MyGrades'));
+const MyAttendance = lazy(() => import('../pages/portal/MyAttendance'));
+const Profile = lazy(() => import('../pages/profile/Profile'));
+
+const withSuspense = (node: React.ReactNode) => (
+  <Suspense fallback={<Loading />}>{node}</Suspense>
+);
 
 const HomeRedirect: React.FC = () => {
   const { user } = useAuth();
   return (
-    <Navigate to={user?.role === "student" ? "/portal" : "/dashboard"} replace />
+    <Navigate to={user?.role === 'student' ? '/portal' : '/dashboard'} replace />
   );
 };
 
 export const router = createBrowserRouter([
   {
-    path: "/",
+    path: '/',
     element: (
       <ProtectedRoute>
         <Layout />
@@ -44,148 +77,148 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomeRedirect /> },
       {
-        path: "dashboard",
+        path: 'dashboard',
         element: (
-          <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-            <Dashboard />
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+            {withSuspense(<Dashboard />)}
           </ProtectedRoute>
         ),
       },
       {
-        path: "students",
+        path: 'students',
         children: [
           {
             index: true,
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <StudentList />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<StudentList />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "create",
+            path: 'create',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <StudentForm />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<StudentForm />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "edit/:id",
+            path: 'edit/:id',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <StudentForm />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<StudentForm />)}
               </ProtectedRoute>
             ),
           },
         ],
       },
       {
-        path: "classes",
+        path: 'classes',
         children: [
           {
             index: true,
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <ClassList />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<ClassList />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "create",
+            path: 'create',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <ClassForm />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<ClassForm />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "edit/:id",
+            path: 'edit/:id',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <ClassForm />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<ClassForm />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: ":id/students",
+            path: ':id/students',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <ClassStudents />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<ClassStudents />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: ":id/attendance",
+            path: ':id/attendance',
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <ClassAttendance />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<ClassAttendance />)}
               </ProtectedRoute>
             ),
           },
         ],
       },
       {
-        path: "teachers",
+        path: 'teachers',
         children: [
           {
             index: true,
             element: (
-              <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-                <TeacherList />
+              <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+                {withSuspense(<TeacherList />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "create",
+            path: 'create',
             element: (
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <TeacherForm />
+              <ProtectedRoute allowedRoles={['admin']}>
+                {withSuspense(<TeacherForm />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "edit/:id",
+            path: 'edit/:id',
             element: (
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <TeacherForm />
+              <ProtectedRoute allowedRoles={['admin']}>
+                {withSuspense(<TeacherForm />)}
               </ProtectedRoute>
             ),
           },
         ],
       },
       {
-        path: "grades",
+        path: 'grades',
         element: (
-          <ProtectedRoute allowedRoles={["admin", "teacher"]}>
-            <GradeManagement />
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+            {withSuspense(<GradeManagement />)}
           </ProtectedRoute>
         ),
       },
       {
-        path: "users",
+        path: 'users',
         children: [
           {
             index: true,
             element: (
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <UserManagement />
+              <ProtectedRoute allowedRoles={['admin']}>
+                {withSuspense(<UserManagement />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "create",
+            path: 'create',
             element: (
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <CreateUserForm />
+              <ProtectedRoute allowedRoles={['admin']}>
+                {withSuspense(<CreateUserForm />)}
               </ProtectedRoute>
             ),
           },
           {
-            path: "edit/:id",
+            path: 'edit/:id',
             element: (
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <UserForm />
+              <ProtectedRoute allowedRoles={['admin']}>
+                {withSuspense(<UserForm />)}
               </ProtectedRoute>
             ),
           },
@@ -193,43 +226,43 @@ export const router = createBrowserRouter([
       },
       // Student Portal routes
       {
-        path: "portal",
+        path: 'portal',
         element: (
-          <ProtectedRoute allowedRoles={["student"]}>
-            <StudentPortalDashboard />
+          <ProtectedRoute allowedRoles={['student']}>
+            {withSuspense(<StudentPortalDashboard />)}
           </ProtectedRoute>
         ),
       },
       {
-        path: "my-schedule",
+        path: 'my-schedule',
         element: (
-          <ProtectedRoute allowedRoles={["student"]}>
-            <MySchedule />
+          <ProtectedRoute allowedRoles={['student']}>
+            {withSuspense(<MySchedule />)}
           </ProtectedRoute>
         ),
       },
       {
-        path: "my-grades",
+        path: 'my-grades',
         element: (
-          <ProtectedRoute allowedRoles={["student"]}>
-            <MyGrades />
+          <ProtectedRoute allowedRoles={['student']}>
+            {withSuspense(<MyGrades />)}
           </ProtectedRoute>
         ),
       },
       {
-        path: "my-attendance",
+        path: 'my-attendance',
         element: (
-          <ProtectedRoute allowedRoles={["student"]}>
-            <MyAttendance />
+          <ProtectedRoute allowedRoles={['student']}>
+            {withSuspense(<MyAttendance />)}
           </ProtectedRoute>
         ),
       },
-      { path: "profile", element: <Profile /> },
+      { path: 'profile', element: withSuspense(<Profile />) },
     ],
   },
-  { path: "/login", element: <Login /> },
-  { path: "/register", element: <Register /> },
-  { path: "/reset-password", element: <ResetPassword /> },
-  { path: "/reset-password/:token", element: <ResetPassword /> },
-  { path: "*", element: <NotFound /> },
+  { path: '/login', element: <Login /> },
+  { path: '/register', element: <Register /> },
+  { path: '/reset-password', element: <ResetPassword /> },
+  { path: '/reset-password/:token', element: <ResetPassword /> },
+  { path: '*', element: <NotFound /> },
 ]);
