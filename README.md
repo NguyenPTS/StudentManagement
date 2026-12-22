@@ -1,20 +1,30 @@
 # StudentManagement
 
-Ứng dụng web quản lý sinh viên theo mô hình Client–Server (React + TypeScript + Ant Design / Tailwind CSS và Node.js + Express 5 + MongoDB / Mongoose), hỗ trợ phân quyền `admin`, `teacher` và `student` trên 9 module cốt lõi: **Auth**, **Users**, **Students**, **Classes (Ghi danh & chặn trùng lịch)**, **Teachers**, **Grades**, **Attendance (Điểm danh & cảnh báo vắng ≥ 20%)**, **Student Portal** và **Password Reset**.
+Ứng dụng web quản lý sinh viên theo mô hình Client–Server (React 18 + Vite 6 + TypeScript 5.8 + Ant Design 5 / Tailwind CSS và Node.js + Express 5 + MongoDB / Mongoose 9), hỗ trợ phân quyền `admin`, `teacher` và `student` trên 9 module cốt lõi: **Auth**, **Users**, **Students**, **Classes (Ghi danh & chặn trùng lịch)**, **Teachers**, **Grades**, **Attendance (Điểm danh & cảnh báo vắng ≥ 20%)**, **Student Portal** và **Password Reset**.
 
 ## Yêu cầu hệ thống
 
-- Node.js >= 20
-- MongoDB >= 6 (chạy cục bộ hoặc MongoDB Atlas)
+- Node.js >= 20 (khuyến nghị Node 22 LTS)
+- MongoDB >= 6 (chạy cục bộ, Docker hoặc MongoDB Atlas)
+- Hoặc Docker Desktop để chạy trọn bộ với `docker compose`
 
-## Quick Start
+## Quick Start (Docker Compose — 1 lệnh)
+
+```bash
+docker compose up --build
+```
+- Frontend (Nginx): `http://localhost:3000`
+- Backend API: `http://localhost:5000` (Swagger: `http://localhost:5000/api-docs`)
+- MongoDB 7: `localhost:27017`
+
+## Quick Start (Phát triển cục bộ)
 
 1. **Clone và cấu hình môi trường**
    ```bash
    cp server/.env.example server/.env
    cp frontend/.env.example frontend/.env
    ```
-   Cập nhật tối thiểu `MONGODB_URI` và `JWT_SECRET` trong `server/.env`.
+   Cập nhật tối thiểu `MONGODB_URI` và `JWT_SECRET` trong `server/.env`, và `VITE_API_URL` trong `frontend/.env`.
 
 2. **Cài đặt dependencies**
    ```bash
@@ -26,7 +36,7 @@
    ```bash
    cd server
    npm run seed:admin   # Tạo tài khoản admin (mặc định: admin@studentmanagement.com / Admin@123 hoặc theo SEED_ADMIN_*)
-   npm run seed         # Tạo dữ liệu mẫu đầy đủ (users, teachers, students, classes, grades)
+   npm run seed         # Tạo dữ liệu mẫu đầy đủ (users, teachers, students, classes, grades, attendance)
    ```
 
 4. **Chạy ứng dụng**
@@ -34,8 +44,8 @@
    # Terminal 1 — Backend (http://localhost:5000, Swagger: http://localhost:5000/api-docs)
    cd server && npm run dev
 
-   # Terminal 2 — Frontend (http://localhost:3000)
-   cd frontend && npm start
+   # Terminal 2 — Frontend Vite dev server (http://localhost:3000)
+   cd frontend && npm run dev
    ```
 
 ## Commands
@@ -45,7 +55,8 @@
 |---|---|
 | `npm run dev` | Khởi chạy server phát triển với `nodemon` |
 | `npm run typecheck` | Kiểm tra kiểu TypeScript (`tsc --noEmit`) |
-| `npm run build` | Kiểm tra biên dịch TypeScript |
+| `npm run build` | Biên dịch TypeScript ra `dist/` (`tsc`) |
+| `npm start` | Chạy bản build production (`node dist/index.js`) |
 | `npm test` | Chạy bộ test Jest + Supertest (độc lập, không cần MongoDB ngoài) |
 | `npm run seed` | Nạp dữ liệu mẫu toàn hệ thống |
 | `npm run seed:admin` | Tạo tài khoản quản trị viên ban đầu |
@@ -53,10 +64,16 @@
 ### Frontend (`frontend/`)
 | Lệnh | Mô tả |
 |---|---|
-| `npm start` | Khởi chạy ứng dụng React ở cổng `3000` |
+| `npm run dev` (hoặc `npm start`) | Khởi chạy Vite dev server ở cổng `3000` |
 | `npm run typecheck` | Kiểm tra kiểu TypeScript (`tsc --noEmit`) |
-| `npm run build` | Build production bundle |
-| `npm test -- --watchAll=false` | Chạy bộ test Jest + React Testing Library |
+| `npm run build` | Build production bundle ra `dist/` (có route-level code splitting với `React.lazy`) |
+| `npm run preview` | Xem trước bản build production cục bộ |
+| `npm test` | Chạy bộ test Vitest + React Testing Library |
+
+## CI/CD & Docker
+
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Tự động chạy `npm ci`, `typecheck`, `test` và `build` cho cả `server/` và `frontend/` trên mỗi `push` / `pull_request` vào `master` / `main`.
+- **Docker Compose (`docker-compose.yml`):** Đóng gói MongoDB 7 + Backend (`server/Dockerfile`) + Frontend Nginx (`frontend/Dockerfile`, `frontend/nginx.conf`).
 
 ## Kiến trúc & Cấu trúc Dự án
 
