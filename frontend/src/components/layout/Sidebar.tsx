@@ -1,96 +1,120 @@
-import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   DashboardOutlined,
   UserOutlined,
   TeamOutlined,
   BookOutlined,
-  SettingOutlined,
+  BarChartOutlined,
+  SolutionOutlined,
+  CalendarOutlined,
+  CheckSquareOutlined,
 } from '@ant-design/icons';
-import { motion } from 'framer-motion';
 
 interface SidebarProps {
-  role: 'admin' | 'teacher';
+  role: 'admin' | 'teacher' | 'student';
   collapsed: boolean;
 }
 
 const Sidebar = ({ role, collapsed }: SidebarProps) => {
   const location = useLocation();
+  const defaultKey = role === 'student' ? '/portal' : '/dashboard';
+  const selectedKey =
+    '/' + (location.pathname.split('/')[1] || defaultKey.slice(1));
 
-  const adminMenuItems = [
+  const staffItems: MenuProps['items'] = [
     {
-      key: '/admin',
+      key: '/dashboard',
       icon: <DashboardOutlined />,
-      label: collapsed ? '' : <Link to="/admin">Tổng quan</Link>,
+      label: <Link to="/dashboard">Tổng quan</Link>,
     },
     {
-      key: '/admin/users',
-      icon: <TeamOutlined />,
-      label: collapsed ? '' : <Link to="/admin/users">Quản lý người dùng</Link>,
-    },
-    {
-      key: '/admin/students',
+      key: '/students',
       icon: <UserOutlined />,
-      label: collapsed ? '' : <Link to="/admin/students">Quản lý sinh viên</Link>,
+      label: <Link to="/students">Sinh viên</Link>,
     },
     {
-      key: '/admin/settings',
-      icon: <SettingOutlined />,
-      label: collapsed ? '' : <Link to="/admin/settings">Cài đặt</Link>,
-    },
-  ];
-
-  const teacherMenuItems = [
-    {
-      key: '/teacher',
-      icon: <DashboardOutlined />,
-      label: collapsed ? '' : <Link to="/teacher">Tổng quan</Link>,
-    },
-    {
-      key: '/teacher/students',
-      icon: <UserOutlined />,
-      label: collapsed ? '' : <Link to="/teacher/students">Quản lý sinh viên</Link>,
-    },
-    {
-      key: '/teacher/classes',
+      key: '/classes',
       icon: <BookOutlined />,
-      label: collapsed ? '' : <Link to="/teacher/classes">Quản lý lớp học</Link>,
+      label: <Link to="/classes">Lớp học</Link>,
     },
     {
-      key: '/teacher/settings',
-      icon: <SettingOutlined />,
-      label: collapsed ? '' : <Link to="/teacher/settings">Cài đặt</Link>,
+      key: '/grades',
+      icon: <BarChartOutlined />,
+      label: <Link to="/grades">Bảng điểm</Link>,
+    },
+    {
+      key: '/teachers',
+      icon: <SolutionOutlined />,
+      label: <Link to="/teachers">Giáo viên</Link>,
     },
   ];
 
-  const menuItems = role === 'admin' ? adminMenuItems : teacherMenuItems;
+  const adminOnlyItems: MenuProps['items'] = [
+    { type: 'divider' },
+    {
+      key: '/users',
+      icon: <TeamOutlined />,
+      label: <Link to="/users">Người dùng</Link>,
+    },
+  ];
+
+  const studentItems: MenuProps['items'] = [
+    {
+      key: '/portal',
+      icon: <DashboardOutlined />,
+      label: <Link to="/portal">Tổng quan</Link>,
+    },
+    {
+      key: '/my-schedule',
+      icon: <CalendarOutlined />,
+      label: <Link to="/my-schedule">Thời khóa biểu</Link>,
+    },
+    {
+      key: '/my-grades',
+      icon: <BarChartOutlined />,
+      label: <Link to="/my-grades">Bảng điểm</Link>,
+    },
+    {
+      key: '/my-attendance',
+      icon: <CheckSquareOutlined />,
+      label: <Link to="/my-attendance">Chuyên cần</Link>,
+    },
+  ];
+
+  const menuItems =
+    role === 'student'
+      ? studentItems
+      : role === 'admin'
+      ? [...staffItems, ...adminOnlyItems]
+      : staffItems;
+
+  const sectionLabel =
+    role === 'admin'
+      ? 'QUẢN TRỊ HỆ THỐNG'
+      : role === 'teacher'
+      ? 'GIẢNG DẠY & LỚP HỌC'
+      : 'CỔNG SINH VIÊN';
 
   return (
-    <motion.div
-      initial={false}
-      animate={{ width: collapsed ? 80 : 250 }}
-      className="h-full"
-    >
-      <div className="p-4 h-16 flex items-center justify-center border-b border-gray-200 dark:border-gray-700">
-        {!collapsed && (
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white">
-            {role === 'admin' ? 'Admin Panel' : 'Teacher Panel'}
-          </h2>
-        )}
-      </div>
+    <div className="h-full flex flex-col bg-white dark:bg-slate-900">
+      {!collapsed && (
+        <div className="px-5 pt-5 pb-2">
+          <span className="text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-500">
+            {sectionLabel}
+          </span>
+        </div>
+      )}
       <Menu
         mode="inline"
-        selectedKeys={[location.pathname]}
+        selectedKeys={[selectedKey]}
         items={menuItems}
-        className="border-r-0 dark:bg-gray-800 dark:text-white"
         inlineCollapsed={collapsed}
-        style={{
-          height: 'calc(100% - 4rem)',
-        }}
+        className="border-r-0 flex-1 bg-transparent pt-1"
       />
-    </motion.div>
+    </div>
   );
 };
 
-export default Sidebar; 
+export default Sidebar;

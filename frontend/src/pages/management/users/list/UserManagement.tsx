@@ -11,7 +11,9 @@ import {
   Popconfirm,
   Alert,
   Tag,
+  Card,
 } from "antd";
+import PageHeader from "../../../../components/common/PageHeader";
 import {
   EditOutlined,
   DeleteOutlined,
@@ -29,7 +31,6 @@ import userService, {
   UpdateUserDTO,
 } from "../../../../services/userService";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 
 const { Option } = Select;
 
@@ -43,20 +44,24 @@ const UserManagement: React.FC = () => {
     "email" | "manual"
   >("email");
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [search, setSearch] = useState("");
   const [form] = Form.useForm();
   const [resetPasswordForm] = Form.useForm();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
 
-  // Fetch users with React Query
-  const {
-    data: users = [],
-    isLoading,
-    error,
-  } = useQuery({
-    queryKey: ["users"],
-    queryFn: userService.getAll,
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["users", page, limit, search],
+    queryFn: () =>
+      userService.getPaginated({
+        page,
+        limit,
+        search: search || undefined,
+      }),
   });
+  const users = data?.data || [];
+  const total = data?.pagination.total || 0;
 
   // Create user mutation
   const createMutation = useMutation({
@@ -123,26 +128,29 @@ const UserManagement: React.FC = () => {
     },
   });
 
-  // Request password reset mutation
+  // Request password reset mutation (token email flow)
   const requestPasswordResetMutation = useMutation({
-    mutationFn: (email: string) => userService.requestPasswordReset(email),
+    mutationFn: (email: string) => userService.forgotPassword(email),
     onSuccess: () => {
       message.success("Đã gửi email đặt lại mật khẩu");
       setResetPasswordModalVisible(false);
       resetPasswordForm.resetFields();
     },
     onError: (error: any) => {
-      message.error(error.message || "Không thể gửi yêu cầu đặt lại mật khẩu");
+      message.error(
+        error.response?.data?.message || "Không thể gửi yêu cầu đặt lại mật khẩu"
+      );
     },
   });
 
-  // Reset password mutation
+  // Reset password manually via Admin PUT /users/:id
   const resetPasswordMutation = useMutation({
     mutationFn: (data: { id: string; password: string }) =>
-      userService.resetPassword(data.id),
+      userService.update(data.id, { password: data.password }),
     onSuccess: () => {
       message.success("Đặt lại mật khẩu thành công");
       setResetPasswordModalVisible(false);
+      resetPasswordForm.resetFields();
     },
     onError: (error: any) => {
       message.error(
@@ -220,30 +228,6 @@ const UserManagement: React.FC = () => {
     });
   };
 
-  const handleStatusChange = async (id: string, currentStatus: string) => {
-    try {
-      let newStatus: "active" | "inactive" | "blocked";
-      switch (currentStatus) {
-        case "active":
-          newStatus = "inactive";
-          break;
-        case "inactive":
-          newStatus = "blocked";
-          break;
-        case "blocked":
-          newStatus = "active";
-          break;
-        default:
-          newStatus = "active";
-      }
-      return userService.updateStatus(id, newStatus);
-    } catch (error) {
-      console.error("Error updating user status:", error);
-      message.error("Có lỗi xảy ra khi cập nhật trạng thái người dùng");
-      throw error;
-    }
-  };
-
   const getStatusColor = (status: UserStatus) => {
     switch (status) {
       case "active":
@@ -300,7 +284,11 @@ const UserManagement: React.FC = () => {
       dataIndex: "role",
       key: "role",
       render: (role: string) => (
-        <Tag color={role === "admin" ? "blue" : "green"}>
+        <Tag
+          color={
+            role === "admin" ? "geekblue" : role === "teacher" ? "purple" : "cyan"
+          }
+        >
           {role.toUpperCase()}
         </Tag>
       ),
@@ -359,24 +347,49 @@ const UserManagement: React.FC = () => {
   }
 
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Quản lý người dùng</h1>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={handleAdd}
-        >
-          Thêm người dùng
-        </Button>
-      </div>
-
-      <Table
-        columns={columns}
-        dataSource={users}
-        rowKey="_id"
-        loading={isLoading}
+    <div>
+      <PageHeader
+        title="Quản lý người dùng"
+        subtitle="Phân quyền tài khoản Quản trị viên, Giảng viên và Sinh viên"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+            Thêm người dùng
+          </Button>
+        }
       />
+
+      <Card className="app-card">
+        <div className="mb-4">
+          <Input.Search
+            placeholder="Tìm theo tên hoặc email..."
+            allowClear
+            onSearch={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            style={{ width: 300 }}
+          />
+        </div>
+
+        <Table
+          columns={columns}
+          dataSource={users}
+          rowKey="_id"
+          loading={isLoading}
+          scroll={{ x: "max-content" }}
+          pagination={{
+            current: page,
+            pageSize: limit,
+            total,
+            showSizeChanger: true,
+            showTotal: (t) => `Tổng ${t} người dùng`,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextPage);
+              setLimit(nextSize);
+            },
+          }}
+        />
+      </Card>
 
       <Modal
         title={editingUser ? "Chỉnh sửa người dùng" : "Thêm người dùng mới"}

@@ -1,17 +1,15 @@
-import axios from 'axios';
 import axiosInstance from './axiosInstance';
-import type { AxiosResponse } from 'axios';
+import type { AuthUser } from '../context/AuthContext';
 
 export type UserStatus = 'active' | 'inactive' | 'blocked';
+export type UserRole = 'admin' | 'teacher' | 'student';
 
-export interface User {
+export interface User extends AuthUser {
   _id: string;
   name: string;
   email: string;
-  phone?: string;
-  role: 'admin' | 'teacher' | 'student';
+  role: UserRole;
   status: UserStatus;
-  emailVerified: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -20,7 +18,7 @@ export interface CreateUserDTO {
   name: string;
   email: string;
   password: string;
-  role: 'admin' | 'teacher';
+  role: UserRole;
   status?: UserStatus;
 }
 
@@ -28,7 +26,7 @@ export interface UpdateUserDTO {
   name?: string;
   email?: string;
   password?: string;
-  role?: 'admin' | 'teacher';
+  role?: UserRole;
   status?: UserStatus;
 }
 
@@ -41,33 +39,107 @@ export interface RegisterDTO {
   name: string;
   email: string;
   password: string;
-  role: 'teacher';
-}
-
-export interface ResetPasswordDTO {
-  email: string;
-  otp: string;
-  newPassword: string;
 }
 
 const userService = {
+  // Authentication & self-service
   login: async (data: LoginDTO): Promise<{ token: string; user: User }> => {
-    const response = await axiosInstance.post<{ token: string; user: User }>('/auth/login', data);
+    const response = await axiosInstance.post<{ token: string; user: User }>(
+      '/auth/login',
+      data
+    );
     return response.data;
   },
 
-  register: async (data: RegisterDTO): Promise<{ message: string }> => {
-    const response = await axiosInstance.post<{ message: string }>('/auth/register', data);
+  register: async (data: RegisterDTO): Promise<{ token: string; user: User }> => {
+    const response = await axiosInstance.post<{ token: string; user: User }>(
+      '/auth/register',
+      data
+    );
     return response.data;
   },
 
-  getAll: async (): Promise<User[]> => {
-    const response = await axiosInstance.get('/users');
+  logout: async (): Promise<void> => {
+    await axiosInstance.post('/auth/logout');
+  },
+
+  getMe: async (): Promise<User> => {
+    const response = await axiosInstance.get<User>('/auth/me');
     return response.data;
+  },
+
+  updateProfile: async (data: { name: string }): Promise<User> => {
+    const response = await axiosInstance.patch<User>('/auth/me', data);
+    return response.data;
+  },
+
+  changePassword: async (data: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ message: string }> => {
+    const response = await axiosInstance.post<{ message: string }>(
+      '/auth/change-password',
+      data
+    );
+    return response.data;
+  },
+
+  // Password reset (token flow)
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    const response = await axiosInstance.post<{ message: string }>(
+      '/password/forgot',
+      { email }
+    );
+    return response.data;
+  },
+
+  verifyResetToken: async (
+    token: string
+  ): Promise<{ message: string; email: string }> => {
+    const response = await axiosInstance.get<{ message: string; email: string }>(
+      `/password/verify/${encodeURIComponent(token)}`
+    );
+    return response.data;
+  },
+
+  resetPassword: async (data: {
+    token: string;
+    password: string;
+  }): Promise<{ message: string }> => {
+    const response = await axiosInstance.post<{ message: string }>(
+      '/password/reset',
+      data
+    );
+    return response.data;
+  },
+
+  // Admin User Management
+  getPaginated: async (
+    params?: Record<string, unknown>
+  ): Promise<{
+    data: User[];
+    pagination: { total: number; page: number; limit: number; pages: number };
+  }> => {
+    const response = await axiosInstance.get('/users', { params });
+    const list = Array.isArray(response.data)
+      ? response.data
+      : response.data?.data || [];
+    const pagination = response.data?.pagination || {
+      total: list.length,
+      page: Number(params?.page) || 1,
+      limit: Number(params?.limit) || 10,
+      pages: 1,
+    };
+    return { data: list, pagination };
+  },
+
+  getAll: async (params?: Record<string, unknown>): Promise<User[]> => {
+    const res = await userService.getPaginated(params);
+    return res.data;
   },
 
   getById: async (id: string): Promise<User> => {
-    const response = await axiosInstance.get(`/users/${id}`);
+    const response = await axiosInstance.get<User>(`/users/${id}`);
     return response.data;
   },
 
@@ -77,82 +149,18 @@ const userService = {
   },
 
   update: async (id: string, data: UpdateUserDTO): Promise<User> => {
-    const response = await axiosInstance.put(`/users/${id}`, data);
+    const response = await axiosInstance.put<User>(`/users/${id}`, data);
+    return response.data;
+  },
+
+  updateStatus: async (id: string, status: UserStatus): Promise<User> => {
+    const response = await axiosInstance.put<User>(`/users/${id}`, { status });
     return response.data;
   },
 
   delete: async (id: string): Promise<void> => {
     await axiosInstance.delete(`/users/${id}`);
   },
-
-  resetPassword: async (userId: string): Promise<void> => {
-    await axiosInstance.post(`/users/${userId}/reset-password`);
-  },
-
-  resetUserPassword: async (data: ResetPasswordDTO): Promise<void> => {
-    await axiosInstance.post('/users/reset-password', data);
-  },
-
-  updateStatus: async (id: string, status: UserStatus): Promise<User> => {
-    console.log('=== Update Status API Call ===');
-    console.log('Request details:', {
-      method: 'PUT',
-      url: `/users/${id}`,
-      data: { status },
-      headers: axiosInstance.defaults.headers,
-      token: localStorage.getItem('token')
-    });
-    
-    try {
-      console.log('Sending request to server...');
-      const response = await axiosInstance.put(`/users/${id}`, { status });
-      console.log('Server response:', {
-        status: response.status,
-        data: response.data
-      });
-      return response.data;
-    } catch (error) {
-      console.error('Error in updateStatus:', error);
-      if (axios.isAxiosError(error)) {
-        console.error('Axios error details:', {
-          status: error.response?.status,
-          statusText: error.response?.statusText,
-          data: error.response?.data,
-          url: error.config?.url,
-          method: error.config?.method,
-          headers: error.config?.headers,
-          requestData: error.config?.data
-        });
-      }
-      throw error;
-    }
-  },
-
-  requestPasswordReset: async (email: string): Promise<void> => {
-    await axiosInstance.post('/users/request-reset-password', { email });
-  },
-
-  verifyEmail: async (token: string): Promise<void> => {
-    await axiosInstance.post('/users/verify-email', { token });
-  },
-
-  resendVerification: async (email: string): Promise<void> => {
-    await axiosInstance.post('/users/resend-verification', { email });
-  },
-
-  getProfile: async (): Promise<User> => {
-    const response = await axiosInstance.get<User>('/users/profile');
-    return response.data;
-  },
-
-  updateProfile: async (data: Partial<User>): Promise<User> => {
-    const response = await axiosInstance.patch<User>('/users/profile', data);
-    return response.data;
-  },
-
-  changePassword: async (data: { currentPassword: string; newPassword: string }): Promise<void> => {
-    await axiosInstance.post('/users/change-password', data);
-  }
 };
 
-export default userService; 
+export default userService;

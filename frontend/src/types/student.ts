@@ -17,6 +17,7 @@ export interface Class {
 
 export interface Student {
   id: string;
+  user?: string;
   name: string;
   email: string;
   mssv: string;
@@ -42,6 +43,7 @@ export interface CreateStudentDTO {
   address: string;
   dob: string;
   class: string;
+  accountPassword?: string;
 }
 
 export interface StudentFormData {

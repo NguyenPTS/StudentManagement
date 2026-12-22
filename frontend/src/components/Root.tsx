@@ -1,25 +1,52 @@
 import React from 'react';
 import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { router } from '../routes';
-import { ThemeProvider } from '../context/ThemeContext';
-import { AuthProvider } from '../context/AuthContext';
 import { ConfigProvider, theme as antdTheme } from 'antd';
-import { useTheme } from '../context/ThemeContext';
+import { router } from '../routes';
+import { ThemeProvider, useTheme } from '../context/ThemeContext';
+import { AuthProvider } from '../context/AuthContext';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
-// Separate component to use theme after it's initialized
 const ThemedApp = () => {
   const { theme } = useTheme();
+  const isDark = theme === 'dark';
 
   return (
     <ConfigProvider
       theme={{
-        algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
         token: {
-          colorPrimary: '#1890ff',
-          borderRadius: 6,
+          colorPrimary: isDark ? '#6366F1' : '#4F46E5',
+          colorSuccess: '#10B981',
+          colorWarning: '#F59E0B',
+          colorError: '#EF4444',
+          colorBgLayout: isDark ? '#0F172A' : '#F8FAFC',
+          colorBgContainer: isDark ? '#1E293B' : '#FFFFFF',
+          colorBorderSecondary: isDark ? '#334155' : '#E2E8F0',
+          borderRadius: 10,
+          fontFamily:
+            '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        },
+        components: {
+          Card: {
+            borderRadiusLG: 12,
+          },
+          Table: {
+            borderRadius: 10,
+            headerBg: isDark ? '#1E293B' : '#F8FAFC',
+          },
+          Menu: {
+            itemBorderRadius: 8,
+            itemMarginInline: 8,
+          },
         },
       }}
     >
@@ -28,17 +55,14 @@ const ThemedApp = () => {
   );
 };
 
-// Root component that sets up all providers
-const Root = () => {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <AuthProvider>
-          <ThemedApp />
-        </AuthProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
-  );
-};
+const Root = () => (
+  <QueryClientProvider client={queryClient}>
+    <ThemeProvider>
+      <AuthProvider>
+        <ThemedApp />
+      </AuthProvider>
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 
 export default Root;

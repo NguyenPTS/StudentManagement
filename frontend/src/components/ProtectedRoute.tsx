@@ -1,28 +1,34 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import type { User } from '../services/userService';
+import { useAuth, AuthUser } from '../context/AuthContext';
+import Loading from './Loading';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  roles?: User['role'][];
+  allowedRoles?: AuthUser['role'][];
 }
 
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, roles }) => {
-  const { user, isAuthenticated } = useAuth();
+export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
+  children,
+  allowedRoles,
+}) => {
+  const { user, loading } = useAuth();
   const location = useLocation();
 
-  if (!isAuthenticated) {
-    return <Navigate to="/auth/login" state={{ from: location }} replace />;
+  if (loading) {
+    return <Loading />;
   }
 
-  if (roles && (!user?.role || !roles.includes(user.role))) {
-    // Redirect to dashboard based on user role
-    const dashboardPath = user?.role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard';
-    return <Navigate to={dashboardPath} replace />;
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    const fallback = user.role === 'student' ? '/portal' : '/dashboard';
+    return <Navigate to={fallback} replace />;
   }
 
   return <>{children}</>;
 };
 
-export default ProtectedRoute; 
+export default ProtectedRoute;

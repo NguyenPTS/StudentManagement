@@ -1,235 +1,96 @@
-import axios from 'axios';
-import { 
-  Class, 
-  CreateClassDTO, 
-  UpdateClassDTO, 
-  Grade, 
-  ClassStatistics, 
-  ActivityLog,
-  ClassFilters,
-  Student
-} from '../types/class';
-import { Student as StudentType } from '../types/student';
 import axiosInstance from './axiosInstance';
+import type {
+  Class,
+  CreateClassDTO,
+  UpdateClassDTO,
+  ClassFilters,
+} from '../types/class';
+import type { Student } from '../types/student';
 
-export interface CreateClassData {
-  name: string;
-  code: string;
-  description?: string;
-  teacherId?: string;
+export interface ClassStatsResponse {
+  totalStudents: number;
+  averageScore: number;
+  attendanceRate: number;
 }
 
-export interface UpdateClassData extends Partial<CreateClassData> {}
+const transformClass = (data: any): Class => {
+  if (!data) return data;
+  return {
+    ...data,
+    id: data.id || data._id,
+    teacher: data.teacher
+      ? {
+          ...data.teacher,
+          id: data.teacher.id || data.teacher._id,
+        }
+      : undefined,
+  };
+};
 
-class ClassService {
-  private transformClass(data: any): Class {
-    if (!data) return data;
-    return {
-      ...data,
-      id: data._id,
-      teacher: data.teacher ? {
-        ...data.teacher,
-        id: data.teacher._id
-      } : undefined
+const classService = {
+  getPaginated: async (
+    filters?: ClassFilters & { page?: number; limit?: number; search?: string }
+  ): Promise<{
+    data: Class[];
+    pagination: { total: number; page: number; limit: number; pages: number };
+  }> => {
+    const response = await axiosInstance.get('/classes', { params: filters });
+    const list = Array.isArray(response.data)
+      ? response.data
+      : response.data?.data || [];
+    const pagination = response.data?.pagination || {
+      total: list.length,
+      page: filters?.page || 1,
+      limit: filters?.limit || 10,
+      pages: 1,
     };
-  }
+    return { data: list.map(transformClass), pagination };
+  },
 
-  private transformClassList(data: any[]): Class[] {
-    return data.map(item => this.transformClass(item));
-  }
+  getAll: async (filters?: ClassFilters): Promise<Class[]> => {
+    const res = await classService.getPaginated(filters);
+    return res.data;
+  },
 
-  private logApiCall(method: string, endpoint: string, data?: any) {
-    console.log(`[Quản lý lớp học] API Call - ${method} ${endpoint}`, {
-      timestamp: new Date().toISOString(),
-      data: data || 'No data'
-    });
-  }
+  getById: async (id: string): Promise<Class> => {
+    const response = await axiosInstance.get(`/classes/${id}`);
+    return transformClass(response.data);
+  },
 
-  private logApiError(method: string, endpoint: string, error: any) {
-    console.error(`[Quản lý lớp học] API Error - ${method} ${endpoint}`, {
-      timestamp: new Date().toISOString(),
-      error: error.response?.data || error.message
-    });
-  }
+  create: async (data: CreateClassDTO): Promise<Class> => {
+    const response = await axiosInstance.post('/classes', data);
+    return transformClass(response.data);
+  },
 
-  async getAll(filters?: ClassFilters): Promise<Class[]> {
-    try {
-      this.logApiCall('GET', '/classes', filters);
-      const response = await axiosInstance.get('/classes', { params: filters });
-      return this.transformClassList(response.data);
-    } catch (error) {
-      this.logApiError('GET', '/classes', error);
-      throw error;
-    }
-  }
+  update: async (id: string, data: UpdateClassDTO): Promise<Class> => {
+    const response = await axiosInstance.put(`/classes/${id}`, data);
+    return transformClass(response.data);
+  },
 
-  async getById(id: string): Promise<Class> {
-    try {
-      this.logApiCall('GET', `/classes/${id}`);
-      const response = await axiosInstance.get(`/classes/${id}`);
-      return this.transformClass(response.data);
-    } catch (error) {
-      this.logApiError('GET', `/classes/${id}`, error);
-      throw error;
-    }
-  }
+  delete: async (id: string): Promise<void> => {
+    await axiosInstance.delete(`/classes/${id}`);
+  },
 
-  async create(data: CreateClassDTO): Promise<Class> {
-    try {
-      this.logApiCall('POST', '/classes', data);
-      const response = await axiosInstance.post('/classes', data);
-      return this.transformClass(response.data);
-    } catch (error) {
-      this.logApiError('POST', '/classes', error);
-      throw error;
-    }
-  }
+  getStudents: async (classId: string): Promise<Student[]> => {
+    const response = await axiosInstance.get(`/classes/${classId}/students`);
+    const list = Array.isArray(response.data) ? response.data : response.data?.data || [];
+    return list.map((s: any) => ({ ...s, id: s.id || s._id }));
+  },
 
-  async update(id: string, data: UpdateClassDTO): Promise<Class> {
-    try {
-      this.logApiCall('PUT', `/classes/${id}`, data);
-      const response = await axiosInstance.put(`/classes/${id}`, data);
-      return this.transformClass(response.data);
-    } catch (error) {
-      this.logApiError('PUT', `/classes/${id}`, error);
-      throw error;
-    }
-  }
+  getStatistics: async (classId: string): Promise<ClassStatsResponse> => {
+    const response = await axiosInstance.get<ClassStatsResponse>(
+      `/classes/${classId}/stats`
+    );
+    return response.data;
+  },
 
-  async delete(id: string): Promise<void> {
-    try {
-      this.logApiCall('DELETE', `/classes/${id}`);
-      await axiosInstance.delete(`/classes/${id}`);
-    } catch (error) {
-      this.logApiError('DELETE', `/classes/${id}`, error);
-      throw error;
-    }
-  }
+  addStudent: async (classId: string, studentId: string): Promise<void> => {
+    await axiosInstance.post(`/classes/${classId}/students`, { studentId });
+  },
 
-  // New methods
-  async importStudents(classId: string, file: File): Promise<void> {
-    try {
-      this.logApiCall('POST', `/classes/${classId}/import-students`, { fileName: file.name });
-      const formData = new FormData();
-      formData.append('file', file);
-      await axiosInstance.post(`/classes/${classId}/import-students`, formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
-    } catch (error) {
-      this.logApiError('POST', `/classes/${classId}/import-students`, error);
-      throw error;
-    }
-  }
+  removeStudent: async (classId: string, studentId: string): Promise<void> => {
+    await axiosInstance.delete(`/classes/${classId}/students/${studentId}`);
+  },
+};
 
-  async exportClassData(classId: string): Promise<Blob> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/export`);
-      const response = await axiosInstance.get(`/classes/${classId}/export`, {
-        responseType: 'blob',
-      });
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/export`, error);
-      throw error;
-    }
-  }
-
-  async sendNotification(classId: string, message: string): Promise<void> {
-    try {
-      this.logApiCall('POST', `/classes/${classId}/notify`, { message });
-      await axiosInstance.post(`/classes/${classId}/notify`, { message });
-    } catch (error) {
-      this.logApiError('POST', `/classes/${classId}/notify`, error);
-      throw error;
-    }
-  }
-
-  async updateGrades(classId: string, grades: Grade[]): Promise<void> {
-    try {
-      this.logApiCall('POST', `/classes/${classId}/grades`, { gradesCount: grades.length });
-      await axiosInstance.post(`/classes/${classId}/grades`, { grades });
-    } catch (error) {
-      this.logApiError('POST', `/classes/${classId}/grades`, error);
-      throw error;
-    }
-  }
-
-  async getGrades(classId: string): Promise<Grade[]> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/grades`);
-      const response = await axiosInstance.get(`/classes/${classId}/grades`);
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/grades`, error);
-      throw error;
-    }
-  }
-
-  async getStatistics(classId: string): Promise<ClassStatistics> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/statistics`);
-      const response = await axiosInstance.get(`/classes/${classId}/statistics`);
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/statistics`, error);
-      throw error;
-    }
-  }
-
-  async getActivityLogs(classId: string): Promise<ActivityLog[]> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/logs`);
-      const response = await axiosInstance.get(`/classes/${classId}/logs`);
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/logs`, error);
-      throw error;
-    }
-  }
-
-  async getClassStudents(classId: string): Promise<Student[]> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/students`);
-      const response = await axiosInstance.get(`/classes/${classId}/students`);
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/students`, error);
-      throw error;
-    }
-  }
-
-  async addStudent(classId: string, studentId: string): Promise<void> {
-    try {
-      this.logApiCall('POST', `/classes/${classId}/students`, { studentId });
-      await axiosInstance.post(`/classes/${classId}/students`, { studentId });
-    } catch (error) {
-      this.logApiError('POST', `/classes/${classId}/students`, error);
-      throw error;
-    }
-  }
-
-  async removeStudent(classId: string, studentId: string): Promise<void> {
-    try {
-      this.logApiCall('DELETE', `/classes/${classId}/students/${studentId}`);
-      await axiosInstance.delete(`/classes/${classId}/students/${studentId}`);
-    } catch (error) {
-      this.logApiError('DELETE', `/classes/${classId}/students/${studentId}`, error);
-      throw error;
-    }
-  }
-
-  async getStudents(classId: string): Promise<StudentType[]> {
-    try {
-      this.logApiCall('GET', `/classes/${classId}/students`);
-      const response = await axiosInstance.get(`/classes/${classId}/students`);
-      return response.data;
-    } catch (error) {
-      this.logApiError('GET', `/classes/${classId}/students`, error);
-      throw error;
-    }
-  }
-}
-
-export default new ClassService(); 
+export default classService;

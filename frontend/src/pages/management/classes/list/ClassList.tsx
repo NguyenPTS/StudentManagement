@@ -1,120 +1,197 @@
 import React, { useState } from 'react';
-import { Table, Button, Space, Input, Select, Tooltip, Modal, message } from 'antd';
+import {
+  Table,
+  Button,
+  Space,
+  Input,
+  Select,
+  Tooltip,
+  Modal,
+  Card,
+  Tag,
+  Drawer,
+  Descriptions,
+  Row,
+  Col,
+  Statistic,
+  Empty,
+  message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
+import {
+  EditOutlined,
+  DeleteOutlined,
+  TeamOutlined,
+  CalendarOutlined,
+  PlusOutlined,
+  EyeOutlined,
+} from '@ant-design/icons';
+import PageHeader from '../../../../components/common/PageHeader';
 import classService from '../../../../services/classService';
-import { Class } from '../../../../types/class';
+import type { Class, ClassFilters } from '../../../../types/class';
 import { useAuth } from '../../../../context/AuthContext';
 
 const { Search } = Input;
 const { Option } = Select;
 
-interface ClassFilters {
-  academicYear: string | null;
-  semester: number | null;
-  status: 'active' | 'inactive' | null;
-}
+const DAY_LABELS: Record<number, string> = {
+  0: 'CN',
+  1: 'T2',
+  2: 'T3',
+  3: 'T4',
+  4: 'T5',
+  5: 'T6',
+  6: 'T7',
+};
 
 const ClassList: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const [filters, setFilters] = useState<ClassFilters>({
-    academicYear: null,
-    semester: null,
-    status: null,
-  });
-  const [searchText, setSearchText] = useState('');
 
-  const { data: classes, isLoading } = useQuery({
-    queryKey: ['classes', filters],
-    queryFn: () => classService.getAll(filters),
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [filters, setFilters] = useState<ClassFilters>({});
+  const [searchText, setSearchText] = useState('');
+  const [drawerClass, setDrawerClass] = useState<Class | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['classes', page, limit, filters, searchText],
+    queryFn: () =>
+      classService.getPaginated({
+        ...filters,
+        page,
+        limit,
+        search: searchText || undefined,
+      }),
   });
+
+  const { data: drawerStats, isLoading: loadingDrawerStats } = useQuery({
+    queryKey: ['class-stats', drawerClass?.id],
+    queryFn: () =>
+      drawerClass ? classService.getStatistics(drawerClass.id) : null,
+    enabled: Boolean(drawerClass?.id),
+  });
+
+  const classes = data?.data || [];
+  const total = data?.pagination.total || 0;
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => classService.delete(id),
     onSuccess: () => {
-      message.success('Class deleted successfully');
+      message.success('Xóa lớp học thành công');
       queryClient.invalidateQueries({ queryKey: ['classes'] });
+      setDrawerClass(null);
     },
     onError: () => {
-      message.error('Failed to delete class');
+      message.error('Xóa lớp học thất bại');
     },
   });
 
   const handleDelete = (id: string) => {
     Modal.confirm({
-      title: 'Are you sure you want to delete this class?',
-      content: 'This action cannot be undone.',
-      okText: 'Yes',
+      title: 'Xác nhận xóa lớp học?',
+      content: 'Hành động này không thể hoàn tác.',
+      okText: 'Xóa',
       okType: 'danger',
-      cancelText: 'No',
+      cancelText: 'Hủy',
       onOk: () => deleteMutation.mutate(id),
     });
   };
 
-  const columns = [
+  const columns: ColumnsType<Class> = [
     {
-      title: 'Class Name',
-      dataIndex: 'name',
-      key: 'name',
-      filteredValue: searchText ? [searchText] : null,
-      onFilter: (value: string | number | boolean, record: Class) =>
-        record.name.toLowerCase().includes(String(value).toLowerCase()),
-    },
-    {
-      title: 'Code',
+      title: 'Mã lớp',
       dataIndex: 'code',
       key: 'code',
+      render: (code: string) => <Tag color="geekblue">{code}</Tag>,
     },
     {
-      title: 'Teacher',
-      dataIndex: ['teacher', 'name'],
-      key: 'teacher',
+      title: 'Tên lớp',
+      dataIndex: 'name',
+      key: 'name',
+      render: (name: string, record) => (
+        <button
+          type="button"
+          className="text-left font-medium text-indigo-600 dark:text-indigo-400 hover:underline bg-transparent border-0 p-0 cursor-pointer"
+          onClick={() => setDrawerClass(record)}
+        >
+          {name}
+        </button>
+      ),
+    },
+    { title: 'Môn học', dataIndex: 'subject', key: 'subject' },
+    { title: 'Giảng viên', dataIndex: ['teacher', 'name'], key: 'teacher' },
+    {
+      title: 'Sĩ số',
+      key: 'capacity',
+      render: (_, record) => {
+        const count = record.students?.length || 0;
+        const nearFull =
+          record.maxStudents > 0 && count / record.maxStudents >= 0.9;
+        return (
+          <Tag color={nearFull ? 'warning' : 'default'}>
+            {count} / {record.maxStudents}
+          </Tag>
+        );
+      },
     },
     {
-      title: 'Semester',
-      dataIndex: 'semester',
-      key: 'semester',
-    },
-    {
-      title: 'Status',
+      title: 'Trạng thái',
       dataIndex: 'status',
       key: 'status',
       render: (status: string) => (
-        <span className={status === 'active' ? 'text-green-600' : 'text-red-600'}>
-          {status.charAt(0).toUpperCase() + status.slice(1)}
-        </span>
+        <Tag color={status === 'active' ? 'success' : 'default'}>
+          {status === 'active' ? 'Đang mở' : 'Ngừng hoạt động'}
+        </Tag>
       ),
     },
     {
-      title: 'Actions',
+      title: 'Thao tác',
       key: 'actions',
-      render: (_: any, record: Class) => (
-        <Space size="middle">
-          <Tooltip title="View Details">
+      render: (_, record) => (
+        <Space size="small">
+          <Tooltip title="Xem nhanh">
             <Button
+              size="small"
               icon={<EyeOutlined />}
-              onClick={() => navigate(`/classes/${record.id}`)}
+              onClick={() => setDrawerClass(record)}
+            />
+          </Tooltip>
+          <Tooltip title="Danh sách sinh viên & Ghi danh">
+            <Button
+              size="small"
+              icon={<TeamOutlined />}
+              onClick={() => navigate(`/classes/${record.id}/students`)}
+            />
+          </Tooltip>
+          <Tooltip title="Điểm danh lớp">
+            <Button
+              size="small"
+              icon={<CalendarOutlined />}
+              onClick={() => navigate(`/classes/${record.id}/attendance`)}
             />
           </Tooltip>
           {(user?.role === 'admin' || user?.role === 'teacher') && (
-            <>
-              <Tooltip title="Edit">
-                <Button
-                  icon={<EditOutlined />}
-                  onClick={() => navigate(`/classes/edit/${record.id}`)}
-                />
-              </Tooltip>
-              <Tooltip title="Delete">
-                <Button
-                  danger
-                  icon={<DeleteOutlined />}
-                  onClick={() => handleDelete(record.id)}
-                />
-              </Tooltip>
-            </>
+            <Tooltip title="Sửa">
+              <Button
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => navigate(`/classes/edit/${record.id}`)}
+              />
+            </Tooltip>
+          )}
+          {user?.role === 'admin' && (
+            <Tooltip title="Xóa">
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => handleDelete(record.id)}
+              />
+            </Tooltip>
           )}
         </Space>
       ),
@@ -122,72 +199,189 @@ const ClassList: React.FC = () => {
   ];
 
   return (
-    <div className="p-4">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Class Management</h1>
-        {(user?.role === 'admin' || user?.role === 'teacher') && (
-          <Button type="primary" onClick={() => navigate('/classes/create')}>
-            Create New Class
-          </Button>
-        )}
-      </div>
-
-      <div className="mb-4 flex space-x-4">
-        <Search
-          placeholder="Search by class name"
-          allowClear
-          onChange={(e) => setSearchText(e.target.value)}
-          style={{ width: 200 }}
-        />
-        <Select
-          placeholder="Academic Year"
-          allowClear
-          style={{ width: 150 }}
-          onChange={(value: string | null) =>
-            setFilters((prev) => ({ ...prev, academicYear: value }))
-          }
-        >
-          <Option value="2023">2023</Option>
-          <Option value="2024">2024</Option>
-        </Select>
-        <Select
-          placeholder="Semester"
-          allowClear
-          style={{ width: 150 }}
-          onChange={(value: number | null) =>
-            setFilters((prev) => ({ ...prev, semester: value }))
-          }
-        >
-          <Option value={1}>Semester 1</Option>
-          <Option value={2}>Semester 2</Option>
-          <Option value={3}>Semester 3</Option>
-        </Select>
-        <Select
-          placeholder="Status"
-          allowClear
-          style={{ width: 150 }}
-          onChange={(value: 'active' | 'inactive' | null) =>
-            setFilters((prev) => ({ ...prev, status: value }))
-          }
-        >
-          <Option value="active">Active</Option>
-          <Option value="inactive">Inactive</Option>
-        </Select>
-      </div>
-
-      <Table
-        columns={columns}
-        dataSource={classes}
-        rowKey="id"
-        loading={isLoading}
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: true,
-          showTotal: (total) => `Total ${total} classes`,
-        }}
+    <div>
+      <PageHeader
+        title="Quản lý lớp học"
+        subtitle="Điều phối lớp học phần, ghi danh kiểm soát trùng lịch và điểm danh theo buổi"
+        extra={
+          (user?.role === 'admin' || user?.role === 'teacher') && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => navigate('/classes/create')}
+            >
+              Tạo lớp học mới
+            </Button>
+          )
+        }
       />
+
+      <Card className="app-card">
+        <div className="mb-4 flex flex-wrap gap-3">
+          <Search
+            placeholder="Tìm theo tên, mã lớp hoặc môn học"
+            allowClear
+            onSearch={(val) => {
+              setSearchText(val);
+              setPage(1);
+            }}
+            style={{ width: 280 }}
+          />
+          <Select
+            placeholder="Học kỳ"
+            allowClear
+            style={{ width: 140 }}
+            onChange={(value: number | undefined) => {
+              setFilters((prev) => ({ ...prev, semester: value }));
+              setPage(1);
+            }}
+          >
+            <Option value={1}>Học kỳ 1</Option>
+            <Option value={2}>Học kỳ 2</Option>
+          </Select>
+          <Select
+            placeholder="Trạng thái"
+            allowClear
+            style={{ width: 160 }}
+            onChange={(value: 'active' | 'inactive' | undefined) => {
+              setFilters((prev) => ({ ...prev, status: value }));
+              setPage(1);
+            }}
+          >
+            <Option value="active">Đang mở</Option>
+            <Option value="inactive">Ngừng hoạt động</Option>
+          </Select>
+        </div>
+
+        <Table
+          columns={columns}
+          dataSource={classes}
+          rowKey="id"
+          loading={isLoading}
+          scroll={{ x: 'max-content' }}
+          locale={{
+            emptyText: (
+              <Empty description="Chưa có lớp học nào khớp bộ lọc">
+                <Button
+                  type="primary"
+                  onClick={() => navigate('/classes/create')}
+                >
+                  Tạo lớp học đầu tiên
+                </Button>
+              </Empty>
+            ),
+          }}
+          pagination={{
+            current: page,
+            pageSize: limit,
+            total,
+            showSizeChanger: true,
+            showTotal: (t) => `Tổng ${t} lớp`,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextPage);
+              setLimit(nextSize);
+            },
+          }}
+        />
+      </Card>
+
+      {/* Class Quick Preview Side Drawer */}
+      <Drawer
+        title={drawerClass ? `${drawerClass.code} — ${drawerClass.name}` : 'Chi tiết lớp'}
+        open={Boolean(drawerClass)}
+        onClose={() => setDrawerClass(null)}
+        width={460}
+      >
+        {drawerClass && (
+          <div className="space-y-5">
+            <Row gutter={12}>
+              <Col span={8}>
+                <Card size="small" className="app-card">
+                  <Statistic
+                    title="Sĩ số"
+                    value={drawerStats?.totalStudents ?? drawerClass.students?.length ?? 0}
+                    suffix={`/ ${drawerClass.maxStudents}`}
+                  />
+                </Card>
+              </Col>
+              <Col span={8}>
+                <Card size="small" className="app-card" loading={loadingDrawerStats}>
+                  <Statistic
+                    title="Điểm TB"
+                    value={drawerStats?.averageScore ?? 0}
+                    precision={2}
+                  />
+                </Card>
+              </Col>
+              <Col span={8}>
+                <Card size="small" className="app-card" loading={loadingDrawerStats}>
+                  <Statistic
+                    title="Chuyên cần"
+                    value={drawerStats?.attendanceRate ?? 0}
+                    precision={1}
+                    suffix="%"
+                  />
+                </Card>
+              </Col>
+            </Row>
+
+            <Descriptions column={1} bordered size="small">
+              <Descriptions.Item label="Môn học">
+                {drawerClass.subject}
+              </Descriptions.Item>
+              <Descriptions.Item label="Giảng viên">
+                {drawerClass.teacher?.name || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Học kỳ / Năm học">
+                Học kỳ {drawerClass.semester} ({drawerClass.academicYear})
+              </Descriptions.Item>
+              <Descriptions.Item label="Lịch học">
+                {drawerClass.schedule && drawerClass.schedule.length > 0 ? (
+                  <Space wrap>
+                    {drawerClass.schedule.map((s, idx) => (
+                      <Tag key={idx} color="blue">
+                        {DAY_LABELS[s.dayOfWeek] || s.dayOfWeek}: {s.startTime}–
+                        {s.endTime}
+                      </Tag>
+                    ))}
+                  </Space>
+                ) : (
+                  '-'
+                )}
+              </Descriptions.Item>
+              {drawerClass.description && (
+                <Descriptions.Item label="Mô tả">
+                  {drawerClass.description}
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+
+            <Space wrap className="pt-2">
+              <Button
+                type="primary"
+                icon={<TeamOutlined />}
+                onClick={() => navigate(`/classes/${drawerClass.id}/students`)}
+              >
+                Ghi danh sinh viên
+              </Button>
+              <Button
+                icon={<CalendarOutlined />}
+                onClick={() => navigate(`/classes/${drawerClass.id}/attendance`)}
+              >
+                Điểm danh lớp
+              </Button>
+              <Button
+                icon={<EditOutlined />}
+                onClick={() => navigate(`/classes/edit/${drawerClass.id}`)}
+              >
+                Chỉnh sửa
+              </Button>
+            </Space>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 };
 
-export default ClassList; 
+export default ClassList;

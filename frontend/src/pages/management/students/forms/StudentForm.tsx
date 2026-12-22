@@ -1,81 +1,96 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Form, Input, Button, Select, DatePicker, message } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import studentService from '../../../../services/studentService';
-import { Student } from '../../../../types/student';
-import dayjs from 'dayjs';
+import type { CreateStudentDTO, UpdateStudentDTO } from '../../../../types/student';
+import dayjs, { Dayjs } from 'dayjs';
 
 const { Option } = Select;
 
-interface StudentFormData {
+interface StudentFormValues {
   name: string;
   email: string;
   mssv: string;
-  phone: string;
-  dateOfBirth: string;
-  gender: 'male' | 'female' | 'other';
-  address: string;
-  status: 'active' | 'inactive';
+  class: string;
+  phone?: string;
+  dob: Dayjs;
+  address?: string;
+  status: 'active' | 'inactive' | 'graduated';
+  accountPassword?: string;
 }
 
 const StudentForm: React.FC = () => {
   const navigate = useNavigate();
-  const { id } = useParams();
+  const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
-  const [form] = Form.useForm<StudentFormData>();
+  const [form] = Form.useForm<StudentFormValues>();
 
   const { data: student } = useQuery({
     queryKey: ['student', id],
     queryFn: () => (id ? studentService.getById(id) : null),
-    enabled: !!id,
-    onSuccess: (data: Student | null) => {
-      if (data) {
-        form.setFieldsValue({
-          ...data,
-          dateOfBirth: dayjs(data.dateOfBirth),
-        });
-      }
-    },
+    enabled: Boolean(id),
+  });
+
+  useEffect(() => {
+    if (!student) return;
+    form.setFieldsValue({
+      name: student.name,
+      email: student.email,
+      mssv: student.mssv,
+      class: student.class || '',
+      phone: student.phone,
+      address: student.address,
+      status: student.status as StudentFormValues['status'],
+      dob: student.dateOfBirth ? dayjs(student.dateOfBirth) : undefined,
+    });
+  }, [student, form]);
+
+  const toPayload = (values: StudentFormValues): CreateStudentDTO => ({
+    name: values.name,
+    email: values.email,
+    mssv: values.mssv,
+    class: values.class,
+    phone: values.phone || '',
+    address: values.address || '',
+    dob: values.dob.format('YYYY-MM-DD'),
+    gender: 'other',
+    ...(values.accountPassword ? { accountPassword: values.accountPassword } : {}),
   });
 
   const createMutation = useMutation({
-    mutationFn: (values: StudentFormData) => {
-      const formattedValues = {
-        ...values,
-        dateOfBirth: values.dateOfBirth,
-      };
-      return studentService.create(formattedValues);
-    },
+    mutationFn: (values: StudentFormValues) =>
+      studentService.create(toPayload(values)),
     onSuccess: () => {
-      message.success('Student created successfully');
-      navigate('/students');
+      message.success('Thêm sinh viên thành công');
       queryClient.invalidateQueries({ queryKey: ['students'] });
+      navigate('/students');
     },
-    onError: () => {
-      message.error('Failed to create student');
+    onError: (err: any) => {
+      message.error(err.response?.data?.message || 'Thêm sinh viên thất bại');
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: (values: StudentFormData) => {
-      const formattedValues = {
-        ...values,
-        dateOfBirth: values.dateOfBirth,
+    mutationFn: (values: StudentFormValues) => {
+      if (!id) throw new Error('Thiếu ID sinh viên');
+      const payload: UpdateStudentDTO & { status?: string } = {
+        ...toPayload(values),
+        status: values.status,
       };
-      return id ? studentService.update(id, formattedValues) : Promise.reject('No ID provided');
+      return studentService.update(id, payload);
     },
     onSuccess: () => {
-      message.success('Student updated successfully');
-      navigate('/students');
+      message.success('Cập nhật sinh viên thành công');
       queryClient.invalidateQueries({ queryKey: ['students'] });
+      navigate('/students');
     },
-    onError: () => {
-      message.error('Failed to update student');
+    onError: (err: any) => {
+      message.error(err.response?.data?.message || 'Cập nhật sinh viên thất bại');
     },
   });
 
-  const onFinish = (values: StudentFormData) => {
+  const onFinish = (values: StudentFormValues) => {
     if (id) {
       updateMutation.mutate(values);
     } else {
@@ -86,21 +101,26 @@ const StudentForm: React.FC = () => {
   return (
     <div className="max-w-2xl mx-auto p-4">
       <h1 className="text-2xl font-bold mb-4">
-        {id ? 'Edit Student' : 'Create New Student'}
+        {id ? 'Chỉnh sửa sinh viên' : 'Thêm sinh viên mới'}
       </h1>
       <Form
         form={form}
         layout="vertical"
         onFinish={onFinish}
-        initialValues={{
-          status: 'active',
-          gender: 'other',
-        }}
+        initialValues={{ status: 'active' }}
       >
         <Form.Item
           name="name"
-          label="Full Name"
-          rules={[{ required: true, message: 'Please enter student name' }]}
+          label="Họ và tên"
+          rules={[{ required: true, message: 'Vui lòng nhập họ tên' }]}
+        >
+          <Input />
+        </Form.Item>
+
+        <Form.Item
+          name="mssv"
+          label="MSSV"
+          rules={[{ required: true, message: 'Vui lòng nhập MSSV' }]}
         >
           <Input />
         </Form.Item>
@@ -109,73 +129,72 @@ const StudentForm: React.FC = () => {
           name="email"
           label="Email"
           rules={[
-            { required: true, message: 'Please enter email' },
-            { type: 'email', message: 'Please enter a valid email' },
+            { required: true, message: 'Vui lòng nhập email' },
+            { type: 'email', message: 'Email không hợp lệ' },
           ]}
         >
           <Input />
         </Form.Item>
 
         <Form.Item
-          name="mssv"
-          label="Student ID"
-          rules={[{ required: true, message: 'Please enter student ID' }]}
+          name="class"
+          label="Lớp"
+          rules={[{ required: true, message: 'Vui lòng nhập lớp' }]}
         >
-          <Input />
+          <Input placeholder="VD: 10A1" />
+        </Form.Item>
+
+        <Form.Item
+          name="dob"
+          label="Ngày sinh"
+          rules={[{ required: true, message: 'Vui lòng chọn ngày sinh' }]}
+        >
+          <DatePicker format="YYYY-MM-DD" className="w-full" />
         </Form.Item>
 
         <Form.Item
           name="phone"
-          label="Phone Number"
-          rules={[{ required: true, message: 'Please enter phone number' }]}
+          label="Số điện thoại"
+          rules={[
+            { pattern: /^[0-9]{10}$/, message: 'Số điện thoại phải gồm 10 chữ số' },
+          ]}
         >
           <Input />
         </Form.Item>
 
-        <Form.Item
-          name="dateOfBirth"
-          label="Date of Birth"
-          rules={[{ required: true, message: 'Please select date of birth' }]}
-        >
-          <DatePicker format="YYYY-MM-DD" />
-        </Form.Item>
-
-        <Form.Item
-          name="gender"
-          label="Gender"
-          rules={[{ required: true, message: 'Please select gender' }]}
-        >
-          <Select>
-            <Option value="male">Male</Option>
-            <Option value="female">Female</Option>
-            <Option value="other">Other</Option>
-          </Select>
-        </Form.Item>
-
-        <Form.Item
-          name="address"
-          label="Address"
-          rules={[{ required: true, message: 'Please enter address' }]}
-        >
+        <Form.Item name="address" label="Địa chỉ">
           <Input.TextArea rows={3} />
         </Form.Item>
 
-        <Form.Item
-          name="status"
-          label="Status"
-          rules={[{ required: true, message: 'Please select status' }]}
-        >
+        <Form.Item name="status" label="Trạng thái">
           <Select>
-            <Option value="active">Active</Option>
-            <Option value="inactive">Inactive</Option>
+            <Option value="active">Đang học</Option>
+            <Option value="inactive">Tạm nghỉ</Option>
+            <Option value="graduated">Đã tốt nghiệp</Option>
           </Select>
         </Form.Item>
 
+        {!id && (
+          <Form.Item
+            name="accountPassword"
+            label="Mật khẩu tài khoản Student Portal (tùy chọn)"
+            rules={[
+              { min: 6, message: 'Mật khẩu phải có ít nhất 6 ký tự' },
+            ]}
+          >
+            <Input.Password placeholder="Để trống nếu chưa cấp tài khoản ngay" />
+          </Form.Item>
+        )}
+
         <Form.Item>
           <div className="flex justify-end space-x-4">
-            <Button onClick={() => navigate('/students')}>Cancel</Button>
-            <Button type="primary" htmlType="submit">
-              {id ? 'Update' : 'Create'}
+            <Button onClick={() => navigate('/students')}>Hủy</Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={createMutation.isPending || updateMutation.isPending}
+            >
+              {id ? 'Cập nhật' : 'Tạo mới'}
             </Button>
           </div>
         </Form.Item>
@@ -184,4 +203,4 @@ const StudentForm: React.FC = () => {
   );
 };
 
-export default StudentForm; 
+export default StudentForm;

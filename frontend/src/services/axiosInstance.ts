@@ -1,64 +1,32 @@
 import axios from 'axios';
-
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+import { API_URL } from '../config';
 
 const axiosInstance = axios.create({
   baseURL: API_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Add a request interceptor
-axiosInstance.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    // Log request
-    console.log('🚀 API Request:', {
-      method: config.method?.toUpperCase(),
-      url: config.url,
-      baseURL: config.baseURL,
-      data: config.data,
-      headers: config.headers,
-    });
-    return config;
-  },
-  (error) => {
-    console.error('❌ Request Error:', error);
-    return Promise.reject(error);
-  }
-);
+const PUBLIC_AUTH_PATHS = ['/login', '/register', '/reset-password'];
 
-// Add a response interceptor
 axiosInstance.interceptors.response.use(
-  (response) => {
-    // Log response
-    console.log('✅ API Response:', {
-      status: response.status,
-      url: response.config.url,
-      data: response.data,
-    });
-    return response;
-  },
+  (response) => response,
   (error) => {
-    // Log error response
-    console.error('❌ Response Error:', {
-      status: error.response?.status,
-      url: error.config?.url,
-      data: error.response?.data,
-      message: error.message,
-    });
-    if (error.response?.status === 401) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('userRole');
-      localStorage.removeItem('userStatus');
-      window.location.href = '/auth/login';
+    const status = error.response?.status;
+    const requestUrl: string = error.config?.url || '';
+    const isAuthCheck = requestUrl.includes('/auth/me');
+    const isOnPublicAuthPage = PUBLIC_AUTH_PATHS.some((p) =>
+      window.location.pathname.startsWith(p)
+    );
+
+    if (status === 401 && !isAuthCheck && !isOnPublicAuthPage) {
+      window.location.href = '/login';
     }
+
     return Promise.reject(error);
   }
 );
 
-export default axiosInstance; 
+export default axiosInstance;
