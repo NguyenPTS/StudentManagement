@@ -93,13 +93,12 @@ gradeSchema.virtual('calculatedGrade').get(function(this: IGrade) {
   return (weightedSum / totalWeight) * 10; // Scale to 10-point system
 });
 
-// Pre-save middleware to update finalGrade
-gradeSchema.pre('save', function(next) {
+// Pre-save middleware to update finalGrade (Mongoose 9 synchronous hook)
+gradeSchema.pre('save', function() {
   const calculatedGrade = this.get('calculatedGrade');
   if (calculatedGrade !== null) {
     this.finalGrade = Number(calculatedGrade.toFixed(2));
   }
-  next();
 });
 
 const Grade = mongoose.model<IGrade>('Grade', gradeSchema);

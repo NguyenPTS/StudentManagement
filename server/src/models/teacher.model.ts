@@ -187,12 +187,10 @@ teacherSchema.methods.addRating = function(rating: number) {
   this.totalRatings += 1;
 };
 
-// Pre-save middleware
-teacherSchema.pre('save', function(next) {
-  // Ensure rating is between 0 and 5
+// Pre-save middleware (Mongoose 9 synchronous hook)
+teacherSchema.pre('save', function() {
   if (this.rating < 0) this.rating = 0;
   if (this.rating > 5) this.rating = 5;
-  next();
 });
 
 const Teacher = mongoose.model<ITeacher>('Teacher', teacherSchema);

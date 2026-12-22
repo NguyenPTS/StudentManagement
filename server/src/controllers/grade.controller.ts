@@ -55,7 +55,7 @@ export const createOrUpdateGrade = async (
 
     const finalGrade = computeFinalGrade(assignments);
 
-    const grade = (await Grade.findOneAndUpdate(
+    const grade = (await (Grade as any).findOneAndUpdate(
       { studentId, classId },
       { assignments, finalGrade },
       { new: true, upsert: true, runValidators: true }
